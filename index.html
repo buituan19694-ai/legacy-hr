@@ -28258,19 +28258,8 @@ function _renderRosterGridCore(container, isAdm){
     // Non-admin with per-dept permissions: only show allowed departments
     emps = emps.filter(e=>allowedDepts.includes(e.deptId));
   }
-  // Sort by saved order — fall back to previous months if current month has no order
-  const orderKey = yr+'_'+mo;
-  let savedOrder = (DB.rosterEmpOrder||{})[orderKey]||{};
-  if(Object.keys(savedOrder).length === 0){
-    // Try previous months going back up to 12 months
-    for(let i=1;i<=12;i++){
-      let pm = mo - i, py = yr;
-      while(pm<1){ pm+=12; py--; }
-      const prevKey = py+'_'+pm;
-      const prevOrder = (DB.rosterEmpOrder||{})[prevKey]||{};
-      if(Object.keys(prevOrder).length > 0){ savedOrder = prevOrder; break; }
-    }
-  }
+  // v158: thứ tự hiệu lực = merge order tháng trước (nền) + tháng hiện tại (đè)
+  const savedOrder = window._rosterEffectiveOrder(yr, mo);
   emps.sort((a,b)=>{
     if(a.deptId !== b.deptId) return (a.deptId||'').localeCompare(b.deptId||'');
     const oa = savedOrder[a.deptId+'_'+a.id]; const ob = savedOrder[b.deptId+'_'+b.id];
@@ -28329,6 +28318,24 @@ function _renderRosterGridCore(container, isAdm){
     // Holiday toggle row (admin only)
     if(canEditAll){
       holidayRow += `<td data-roster-day="${d}" style="text-align:center;padding:2px 1px;cursor:pointer;font-size:11px;min-width:48px;width:48px;background:${isHol?'rgba(198,40,40,.12)':'transparent'};border:1px solid var(--border)" onclick="_rosterToggleHoliday(${yr},${mo},${d})" title="${isHol?'Bỏ ngày lễ':'Đặt ngày lễ'}">${isHol?'🎌':''}</td>`;
+    }
+  }
+
+  // v157: migration 1 lần — dọn khoảng trắng trong shiftCode đã lưu ("AL/ OFF" → "AL/OFF")
+  // để data cũ cũng khớp mã ca định nghĩa → fix bug auto-split sai (vd X/OFF count 0.5)
+  if(!window._rosterSpacesCleanedV157){
+    window._rosterSpacesCleanedV157 = true;
+    let _cleaned = 0;
+    (DB.dutyRoster||[]).forEach(r=>{
+      if(typeof r.shiftCode === 'string' && /\s/.test(r.shiftCode)){
+        r.shiftCode = r.shiftCode.replace(/\s+/g,'').toUpperCase();
+        r._savedAt = Date.now();
+        _cleaned++;
+      }
+    });
+    if(_cleaned > 0){
+      console.warn('[roster] 🧹 Dọn '+_cleaned+' ô có khoảng trắng trong mã ca → đã chuẩn hóa');
+      try { saveData(['dutyRoster']); } catch(_){}
     }
   }
 
@@ -28481,9 +28488,9 @@ function _renderRosterGridCore(container, isAdm){
           const _origEsc = escapeHtml(val).replace(/'/g, "\\'").replace(/"/g, '&quot;');
           dayCells += `<td data-roster-day="${d}" style="padding:0;border:1px solid var(--border);min-width:48px;width:48px;text-align:center;position:relative;${autoBorder}" title="${isAutoLeave?'Tự động từ phép duyệt':''}">
             <div contenteditable="true" spellcheck="false" data-orig="${_origEsc}"
-              onblur="(function(el){const t=(el.textContent||'').toUpperCase().trim();const o=el.dataset.orig||'';if(t===o) return;const v=window._rosterValidateCode(t);if(v.ok){_rosterSetCell('${e.id}',${yr},${mo},${d},t);el.dataset.orig=t;}else{el.textContent=o;toast('❌ Mã không hợp lệ: '+v.invalidParts.join(', '),'error',3000);}})(this)"
-              onkeydown="if(event.key==='Enter'){event.preventDefault();const t=(this.textContent||'').toUpperCase().trim();const v=window._rosterValidateCode(t);if(v.ok){this.blur();}else{toast('❌ Mã không hợp lệ: '+v.invalidParts.join(', ')+'. Giữ nguyên trong ô để sửa.','error',3000);}}"
-              onpaste="event.preventDefault();const t=(event.clipboardData||window.clipboardData).getData('text')||'';document.execCommand('insertText',false,t.toUpperCase().trim());"
+              onblur="(function(el){const t=(el.textContent||'').toUpperCase().replace(/\\s+/g,'');if(el.textContent!==t)el.textContent=t;const o=el.dataset.orig||'';if(t===o) return;const v=window._rosterValidateCode(t);if(v.ok){_rosterSetCell('${e.id}',${yr},${mo},${d},t);el.dataset.orig=t;}else{el.textContent=o;toast('❌ Mã không hợp lệ: '+v.invalidParts.join(', '),'error',3000);}})(this)"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();const t=(this.textContent||'').toUpperCase().replace(/\\s+/g,'');if(this.textContent!==t)this.textContent=t;const v=window._rosterValidateCode(t);if(v.ok){this.blur();}else{toast('❌ Mã không hợp lệ: '+v.invalidParts.join(', ')+'. Giữ nguyên trong ô để sửa.','error',3000);}}"
+              onpaste="event.preventDefault();const t=(event.clipboardData||window.clipboardData).getData('text')||'';document.execCommand('insertText',false,t.toUpperCase().replace(/\\s+/g,''));"
               style="width:100%;min-height:22px;padding:3px 10px 3px 1px;background:${bg};color:${fg};font-size:11px;line-height:1.15;font-weight:700;font-family:'JetBrains Mono',monospace;text-align:center;cursor:text;outline:none;word-break:break-all;overflow:hidden;box-sizing:border-box"
               title="${escapeHtml(val)}">${escapeHtml(val)}</div>
             <button type="button" class="_scPickBtn"
@@ -28878,18 +28885,40 @@ window._tsUsedWcCols = function(emps, rosterData, scMap, daysInMonth, holidaySet
   return arr;
 };
 
+// v158: Thứ tự NV hiệu lực cho 1 tháng = order tháng gần nhất có dữ liệu (nền) ĐÈ bởi order tháng hiện tại.
+// Fix bug: trước đây chỉ fallback tháng trước khi tháng hiện tại RỖNG HOÀN TOÀN. Nếu tháng mới có
+// vài entry (vd thêm 1 trainee) → length≠0 → bỏ qua fallback → NV thường rơi về ABC → "nhảy loạn".
+window._rosterEffectiveOrder = function(yr, mo){
+  const map = DB.rosterEmpOrder || {};
+  const curKey = yr+'_'+mo;
+  const curOrder = map[curKey] || {};
+  // Tìm order tháng gần nhất (lùi tối đa 12 tháng) làm NỀN
+  let baseOrder = {};
+  for(let i=1;i<=12;i++){
+    let pm = mo - i, py = yr;
+    while(pm<1){ pm+=12; py--; }
+    const prev = map[py+'_'+pm] || {};
+    if(Object.keys(prev).length > 0){ baseOrder = prev; break; }
+  }
+  // Merge: nền (tháng trước) + đè bởi order tháng hiện tại (sắp xếp thủ công tháng này thắng)
+  return {...baseOrder, ...curOrder};
+};
+
 // 🚨 v67: validator riêng — return {ok:bool, invalidParts:[]}, KHÔNG side-effect
 window._rosterValidateCode = function(code){
-  code = (code||'').toString().trim().toUpperCase();
+  // v157: xóa SẠCH khoảng trắng — "AL/ OFF" → "AL/OFF". Mã ca khớp y hệt, không chấp nhận space nội bộ.
+  code = (code||'').toString().replace(/\s+/g,'').toUpperCase();
   if(!code) return {ok:true, invalidParts:[]}; // empty = clear cell, hợp lệ
-  const validCodes = new Set((DB.shiftCodes||[]).map(sc => (sc.code||'').toString().trim().toUpperCase()).filter(Boolean));
+  const validCodes = new Set((DB.shiftCodes||[]).map(sc => (sc.code||'').toString().replace(/\s+/g,'').toUpperCase()).filter(Boolean));
   validCodes.add('AL'); validCodes.add('CL');
-  const parts = code.split('/').map(p => p.trim()).filter(Boolean);
+  const parts = code.split('/').filter(Boolean); // không cần trim vì đã xóa hết space
   const invalid = parts.filter(p => !validCodes.has(p));
   return {ok: invalid.length === 0, invalidParts: invalid};
 };
 function _rosterSetCell(empId, year, month, day, shiftCode){
-  const code = (shiftCode||'').toString().trim().toUpperCase();
+  // v157: xóa SẠCH khoảng trắng (không chỉ trim 2 đầu) — mã ca phải khớp y hệt, không space nội bộ
+  // Trước đây "AL/ OFF" lưu nguyên space → scMap["AL/ OFF"] miss → auto-split sai workValue (bug X/OFF=0.5)
+  const code = (shiftCode||'').toString().replace(/\s+/g,'').toUpperCase();
   // 🚨 v67: validation ở đây CHỈ check, không re-render.
   // Nếu caller không validate trước, ta skip silently (giữ nguyên data cũ).
   if(code){
@@ -29572,9 +29601,8 @@ window._tsExportExcel = function(){
   });
   const filterDeptId = rf.deptId;
   if(filterDeptId && filterDeptId !== 'all') emps = emps.filter(e=>e.deptId===filterDeptId);
-  const orderKey = yr+'_'+mo;
-  let savedOrder = (DB.rosterEmpOrder||{})[orderKey]||{};
-  if(Object.keys(savedOrder).length===0){ for(let i=1;i<=12;i++){ let pm=mo-i,py=yr; while(pm<1){pm+=12;py--;} const pk=py+'_'+pm; const po=(DB.rosterEmpOrder||{})[pk]||{}; if(Object.keys(po).length>0){savedOrder=po;break;} } }
+  // v158: thứ tự hiệu lực = merge order tháng trước (nền) + tháng hiện tại (đè)
+  const savedOrder = window._rosterEffectiveOrder(yr, mo);
   emps.sort((a,b)=>{
     if(a.deptId!==b.deptId) return (a.deptId||'').localeCompare(b.deptId||'');
     const oa=savedOrder[a.deptId+'_'+a.id]; const ob=savedOrder[b.deptId+'_'+b.id];
@@ -29770,10 +29798,8 @@ window._rosterExportPDF = function(type){
   // Further filter by dropdown
   const filterDeptId = rf.deptId;
   if(filterDeptId && filterDeptId !== 'all') emps = emps.filter(e=>e.deptId===filterDeptId);
-  // Sort
-  const orderKey = yr+'_'+mo;
-  let savedOrder = (DB.rosterEmpOrder||{})[orderKey]||{};
-  if(Object.keys(savedOrder).length===0){ for(let i=1;i<=12;i++){ let pm=mo-i,py=yr; while(pm<1){pm+=12;py--;} const pk=py+'_'+pm; const po=(DB.rosterEmpOrder||{})[pk]||{}; if(Object.keys(po).length>0){savedOrder=po;break;} } }
+  // v158: thứ tự hiệu lực = merge order tháng trước (nền) + tháng hiện tại (đè)
+  const savedOrder = window._rosterEffectiveOrder(yr, mo);
   emps.sort((a,b)=>{
     if(a.deptId!==b.deptId) return (a.deptId||'').localeCompare(b.deptId||'');
     const oa=savedOrder[a.deptId+'_'+a.id]; const ob=savedOrder[b.deptId+'_'+b.id];
