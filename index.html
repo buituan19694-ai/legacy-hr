@@ -2951,6 +2951,11 @@ function _doRender(){
     // Cùng page re-render (vd onSnapshot update) → giữ nguyên DOM → không flash loading.
     // Mỗi renderer tự chịu trách nhiệm update DOM của page mình.
     if(window._lastRenderedPage !== currentPage){
+      // 🚨 v159 MEMORY LEAK FIX: khi CHUYỂN trang, hủy tất cả chart cũ trước khi xóa DOM.
+      // Nếu không, rời Dashboard → canvas bị tháo nhưng Chart instance vẫn kẹt registry → leak dần → OOM.
+      if(typeof Chart !== 'undefined'){
+        try { Object.keys(Chart.instances||{}).forEach(k=>{ try{ Chart.instances[k].destroy(); }catch(_){} }); } catch(_){}
+      }
       main.innerHTML = '';
       window._lastRenderedPage = currentPage;
     }
@@ -6660,6 +6665,12 @@ window._plExportManningPNG = function(){
 };
 
 function renderDashboard(main){
+  // 🚨 v159 MEMORY LEAK FIX: hủy TẤT CẢ chart cũ (kể cả orphan gắn canvas đã tháo rời).
+  // Bug: mỗi lần re-render dashboard (do onSnapshot khi người khác sửa) thay innerHTML → canvas cũ
+  // bị tháo, nhưng destroy chỉ check canvas MỚI → chart cũ kẹt trong Chart.instances → tích tụ → OOM.
+  if(typeof Chart !== 'undefined'){
+    Object.keys(Chart.instances||{}).forEach(key=>{ try { Chart.instances[key].destroy(); } catch(e){} });
+  }
   // 🛡️ Permission check — ẩn Dashboard nếu user bị chặn quyền xem
   if(!window.isAdmin() && (window.currentUserData?.permissions?.dashboard === 'none')){
     main.innerHTML='<div class="topbar"><div class="topbar-left"><h1 class="page-title">Không có quyền truy cập</h1></div></div>';
