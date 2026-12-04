@@ -1167,7 +1167,7 @@ const FS_DOC_MAP = {
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
                'contractTemplates','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
-               'salaryStructure','shiftCodes','rosterLocks','rosterGuide','cbVoucherReqFields',
+               'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
 // manningPlan + manningActual được shard theo năm qua _pushDynamicKey → KHÔNG để trong FS_DOC_MAP
@@ -28529,8 +28529,8 @@ function _renderRosterGridCore(container, isAdm){
 
     // Department header row
     allRows += `<tr style="background:var(--bg-elev);border-top:2px solid var(--accent)">
-      <td colspan="${totalCols}" style="padding:8px 12px;font-size:12px;font-weight:700;color:var(--accent);position:sticky;left:0;background:var(--bg-elev);z-index:2;letter-spacing:.03em">
-        📁 ${escapeHtml(dn)} <span style="font-weight:400;color:var(--ink-muted);font-size:11px">(${deptEmps.length} người)</span>
+      <td colspan="${totalCols}" style="padding:8px 12px;font-size:12px;font-weight:700;color:var(--accent);position:sticky;left:0;background:var(--bg-elev);z-index:2;letter-spacing:.03em;white-space:nowrap">
+        📁 ${escapeHtml(dn)} <span style="font-weight:400;color:var(--ink-muted);font-size:11px">(${deptEmps.length} người)</span>${did!=='_none' && isAdm ? ` <button onclick="_rosterAddSection('${did}')" title="Thêm khu vực nhỏ trong bộ phận" style="margin-left:10px;background:rgba(212,165,116,.18);border:1px solid var(--accent);color:var(--accent);cursor:pointer;font-size:11px;font-weight:600;padding:2px 10px;border-radius:6px;vertical-align:middle">+ Khu vực</button>` : ''}
       </td>
     </tr>`;
 
@@ -28545,7 +28545,10 @@ function _renderRosterGridCore(container, isAdm){
     const catDayCounts = {sang:[], chieu:[], dem:[], gay:[]};
     for(let d=0;d<=daysInMonth;d++){ catDayCounts.sang[d]=0; catDayCounts.chieu[d]=0; catDayCounts.dem[d]=0; catDayCounts.gay[d]=0; }
 
-    deptEmps.forEach(e=>{
+    const _seqCa = window._rosterDeptSeq(did, deptEmps, savedOrder);
+    _seqCa.forEach(__it=>{
+      if(__it.t==='s'){ allRows += window._rosterSectionRow(did, __it.s, totalCols); return; }
+      const e = __it.e;
       globalIdx++;
       const cd = (DB.customData||{})[e.id]||{};
       const rd = rosterData[e.id] || {};
@@ -28998,6 +29001,86 @@ window._rosterEffectiveOrder = function(yr, mo){
   }
   // Merge: nền (tháng trước) + đè bởi order tháng hiện tại (sắp xếp thủ công tháng này thắng)
   return {...baseOrder, ...curOrder};
+};
+
+// ═══ v165: SECTION (khu vực nhỏ trong bộ phận) cho Duty Roster ═══
+// Section = dòng phân cách, tham gia cùng cơ chế thứ tự rosterEmpOrder với id ảo '__sec__<id>'.
+// Admin định nghĩa danh sách (DB.rosterSections, global theo bộ phận); bộ phận chỉ kéo-thả được vị trí.
+window._rosterDeptSections = function(deptId){
+  const list = (DB.rosterSections||{})[deptId];
+  return Array.isArray(list) ? list : [];
+};
+// Dựng chuỗi hiển thị 1 bộ phận = nhân viên + dòng section, xen kẽ theo thứ tự đã lưu
+window._rosterDeptSeq = function(deptId, deptEmps, savedOrder){
+  const secs = window._rosterDeptSections(deptId);
+  const ordOf = (rowId)=>{ const v = (savedOrder||{})[deptId+'_'+rowId]; return (v==null) ? null : v; };
+  const seq = [];
+  deptEmps.forEach(e=> seq.push({t:'e', e, o: ordOf(e.id)}));
+  secs.forEach(s=> seq.push({t:'s', s, o: ordOf('__sec__'+s.id)}));
+  // Item chưa có thứ tự → đẩy xuống cuối, giữ nguyên thứ tự tương đối
+  let maxO = 0; seq.forEach(x=>{ if(x.o!=null && x.o>maxO) maxO=x.o; });
+  let tail = maxO+1;
+  seq.forEach(x=>{ if(x.o==null) x.o = tail++; });
+  seq.sort((a,b)=> a.o - b.o);
+  return seq;
+};
+// HTML 1 dòng section (dùng chung Bảng Ca + Bảng Công). Luôn kéo-thả được; chỉ admin có nút sửa/xóa.
+window._rosterSectionRow = function(deptId, s, totalCols){
+  const isAdm = (typeof window.isAdmin==='function' && window.isAdmin());
+  const secRowId = '__sec__'+s.id;
+  const adminBtns = isAdm ? `<span style="margin-left:12px;display:inline-flex;gap:6px;vertical-align:middle">`
+      + `<button onclick="event.stopPropagation();_rosterRenameSection('${deptId}','${s.id}')" title="Đổi tên khu vực" style="background:transparent;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:0">✎</button>`
+      + `<button onclick="event.stopPropagation();_rosterDeleteSection('${deptId}','${s.id}')" title="Xóa khu vực" style="background:transparent;border:none;color:var(--danger);cursor:pointer;font-size:13px;padding:0">✕</button>`
+      + `</span>` : '';
+  return `<tr data-roster-row="${secRowId}" data-roster-dept="${deptId}" data-roster-sec="1" draggable="true" ondragstart="_rDragStart(event,'${secRowId}','${deptId}')" ondragover="_rDragOver(event,'${deptId}')" ondrop="_rDrop(event,'${secRowId}','${deptId}')" ondragend="_rDragEnd(event)" style="background:rgba(212,165,116,.13);border-top:1px solid var(--accent);border-bottom:1px solid var(--accent);cursor:grab">
+    <td colspan="${totalCols}" style="padding:6px 12px 6px 30px;font-size:11.5px;font-weight:700;color:var(--accent);position:sticky;left:0;background:rgba(240,228,210,1);z-index:2;letter-spacing:.02em;white-space:nowrap">
+      <span style="opacity:.5;cursor:grab" title="Kéo để di chuyển khu vực">⠿</span> ▸ ${escapeHtml(s.name)}${adminBtns}
+    </td>
+  </tr>`;
+};
+// Admin: thêm khu vực (đặt ở Bảng Ca)
+window._rosterAddSection = function(deptId){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được thêm khu vực','warning'); return; }
+  const name = prompt('Tên khu vực mới (VD: Western Kitchen):','');
+  if(name===null) return;
+  const nm = name.trim(); if(!nm){ toast('Tên khu vực không được rỗng','warning'); return; }
+  if(!DB.rosterSections) DB.rosterSections = {};
+  if(!DB.rosterSections[deptId]) DB.rosterSections[deptId] = [];
+  const id = 's'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  DB.rosterSections[deptId].push({id, name:nm});
+  // Đặt thứ tự = cuối bộ phận trong THÁNG đang xem
+  const rf = window._rosterFilter || {year:new Date().getFullYear(), month:new Date().getMonth()+1};
+  const key = rf.year+'_'+rf.month;
+  if(!DB.rosterEmpOrder) DB.rosterEmpOrder = {};
+  if(!DB.rosterEmpOrder[key]) DB.rosterEmpOrder[key] = {};
+  const ord = DB.rosterEmpOrder[key];
+  let mx = -1; Object.keys(ord).forEach(k=>{ if(k.indexOf(deptId+'_')===0 && ord[k]>mx) mx = ord[k]; });
+  ord[deptId+'_'+'__sec__'+id] = mx+1;
+  saveData(['rosterSections']);
+  saveData(['rosterEmpOrder']);
+  toast('✅ Đã thêm khu vực "'+nm+'"','success');
+  render();
+};
+window._rosterRenameSection = function(deptId, secId){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được sửa khu vực','warning'); return; }
+  const list = (DB.rosterSections||{})[deptId]||[];
+  const s = list.find(x=>x.id===secId); if(!s) return;
+  const name = prompt('Đổi tên khu vực:', s.name);
+  if(name===null) return;
+  const nm = name.trim(); if(!nm){ toast('Tên khu vực không được rỗng','warning'); return; }
+  s.name = nm;
+  saveData(['rosterSections']);
+  render();
+};
+window._rosterDeleteSection = function(deptId, secId){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được xóa khu vực','warning'); return; }
+  const list = (DB.rosterSections||{})[deptId]||[];
+  const s = list.find(x=>x.id===secId); if(!s) return;
+  if(!confirm('Xóa khu vực "'+s.name+'"?\n(Nhân viên KHÔNG bị xóa, chỉ bỏ dòng phân vùng này)')) return;
+  DB.rosterSections[deptId] = list.filter(x=>x.id!==secId);
+  saveData(['rosterSections']);
+  toast('🗑 Đã xóa khu vực','success');
+  render();
 };
 
 // 🚨 v67: validator riêng — return {ok:bool, invalidParts:[]}, KHÔNG side-effect
@@ -29861,6 +29944,11 @@ window._rosterExportPDF = function(type){
   const allowedDepts = window._rosterAllowedDepts();
   const canSeeAll = isAdm || allowedDepts.length === 0;
 
+  // v166: ẩn ngày trong PDF giống như đã ẩn trên Bảng Ca/Công (per-account, theo tháng đang xem)
+  const _hideDaysPdf = (typeof _rosterGetHideDays==='function') ? _rosterGetHideDays() : new Set();
+  const _dayVisPdf = (d)=> !_hideDaysPdf.has(d);
+  let _visDayCntPdf = 0; for(let _d=1;_d<=daysInMonth;_d++){ if(_dayVisPdf(_d)) _visDayCntPdf++; }
+
   const depts = DB.departments||[];
   const scMap = {};
   (DB.shiftCodes||[]).forEach(sc=>{ scMap[sc.code] = sc; });
@@ -29925,6 +30013,7 @@ window._rosterExportPDF = function(type){
   const dayNames = ['CN','T2','T3','T4','T5','T6','T7'];
   let dayHeaders = '';
   for(let d=1;d<=daysInMonth;d++){
+    if(!_dayVisPdf(d)) continue; // v166: bỏ cột ngày đã ẩn
     const dow=new Date(yr,mo-1,d).getDay();
     const isSun=dow===0, isSat=dow===6;
     const isHolTS = holidayDaysTS.has(d);
@@ -29975,7 +30064,7 @@ window._rosterExportPDF = function(type){
   // v95: fixed cols = 3 (# | Mã NV | Họ tên) — đã bỏ C.TC
   // v124: non-admin → thêm cột "Chữ ký" cuối cùng để NV xác nhận khi in ra
   const _needSignCol = !isAdm;
-  const pdfTotalCols = 3 + daysInMonth + (type==='timesheet' ? pdfWcArr.length : (type==='roster' ? pdfScArr.length : 0)) + 1 + (_needSignCol ? 1 : 0);
+  const pdfTotalCols = 3 + _visDayCntPdf + (type==='timesheet' ? pdfWcArr.length : (type==='roster' ? pdfScArr.length : 0)) + 1 + (_needSignCol ? 1 : 0);
 
   // Build rows per department
   let curDept = '';
@@ -29993,7 +30082,7 @@ window._rosterExportPDF = function(type){
       const cntDisp = cnt ? (cnt%1 ? cnt.toFixed(1) : cnt) : '';
       return `<td style="text-align:center;font-size:7.5pt;font-weight:700;padding:3px 1px;color:#1a237e;background:#f0f1fa">${cntDisp}</td>`;
     }).join('');
-    const dayBlank = new Array(daysInMonth).fill(`<td style="background:#f0f1fa"></td>`).join('');
+    const dayBlank = new Array(_visDayCntPdf).fill(`<td style="background:#f0f1fa"></td>`).join('');
     rows += `<tr style="background:#f0f1fa;border-top:1px solid #c5cae9">
       <td colspan="3" style="font-size:8pt;font-weight:700;color:#1a237e;padding:3px 6px;text-align:right">∑ ${escapeHtml(deptName)} (${pdfDeptCount} NV)</td>
       ${dayBlank}
@@ -30019,6 +30108,7 @@ window._rosterExportPDF = function(type){
       // Bảng Ca: show shift codes (compound codes displayed as-is)
       let cells = '';
       for(let d=1;d<=daysInMonth;d++){
+        if(!_dayVisPdf(d)) continue; // v166: bỏ ô ngày đã ẩn (phần đếm tổng bên dưới vẫn tính đủ)
         const code = rd[d]||'';
         const resolved = _scResolve(code, scMap);
         const _isHolRos = holidayDaysTS.has(d);
@@ -30117,7 +30207,9 @@ window._rosterExportPDF = function(type){
         const _offBgPdf = (_isOffDisp && !_isHolPdf2) ? '#fff3cd' : '';
         const fs = displayCode.length>4?'6pt':'7.5pt';
         const _finalBg = _holBgPdf || _offBgPdf || bg;
-        cells += `<td style="text-align:center;font-size:${fs};padding:2px 1px;${_finalBg?'background:'+_finalBg:''}${!code?'color:#ccc':''}${_isHolPdf2&&code?';color:#c62828':(_isOffDisp?';color:#8d6e00;font-weight:700':'')}">${code?displayCode:'·'}</td>`;
+        if(_dayVisPdf(d)){ // v166: chỉ bỏ ô hiển thị, phần wcCounts/totalVal ở trên vẫn tính đủ
+          cells += `<td style="text-align:center;font-size:${fs};padding:2px 1px;${_finalBg?'background:'+_finalBg:''}${!code?'color:#ccc':''}${_isHolPdf2&&code?';color:#c62828':(_isOffDisp?';color:#8d6e00;font-weight:700':'')}">${code?displayCode:'·'}</td>`;
+        }
       }
       const wcCountCells = pdfWcArr.map(wc=>{
         const cnt = wcCounts[wc]||0;
@@ -30151,7 +30243,7 @@ window._rosterExportPDF = function(type){
       const cntDisp = cnt ? (cnt%1 ? cnt.toFixed(1) : cnt) : '';
       return `<td style="text-align:center;font-size:8pt;font-weight:800;padding:4px 1px">${cntDisp}</td>`;
     }).join('');
-    const grandDayBlank = new Array(daysInMonth).fill(`<td></td>`).join('');
+    const grandDayBlank = new Array(_visDayCntPdf).fill(`<td></td>`).join('');
     rows += `<tr style="border-top:1.5px solid #333">
       <td colspan="3" style="font-size:9pt;font-weight:800;padding:5px 8px;text-align:right">TOTAL</td>
       ${grandDayBlank}
@@ -30439,7 +30531,10 @@ function _renderTimesheetGridCore(container, isAdm){
     let deptAlBal = 0;
     let deptClBal = 0;
 
-    deptEmps.forEach(e=>{
+    const _seqCong = window._rosterDeptSeq(did, deptEmps, savedOrder2);
+    _seqCong.forEach(__it=>{
+      if(__it.t==='s'){ allRows += window._rosterSectionRow(did, __it.s, totalCols); return; }
+      const e = __it.e;
       globalIdx++;
       const cd = (DB.customData||{})[e.id]||{};
       const rd = rosterData[e.id]||{};
@@ -39806,7 +39901,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v164'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v164'
+window.APP_BUILD = 'v166'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v166'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
