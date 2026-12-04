@@ -1157,7 +1157,7 @@ function loadData(){
 const FS_DOC_MAP = {
   // Mỗi doc giữ < 500KB để tránh Firestore 1MB limit
   employees:  ['departments'],
-  contracts:  ['contracts'],
+  contracts:  ['contracts','contractNote'],
   trainees:   ['trainees','traineeSchedules'],
   workforce:  ['svcData','bonusData','bonusName','courses','casualExtraYears','salaryYears','trainingExtraYears','leaveExtraYears','dormConfig'],
   resign:     ['resignations'],
@@ -6975,8 +6975,13 @@ function renderDashboard(main){
         const _today = new Date(); _today.setHours(0,0,0,0);
         const working = _deptFilteredEmps.filter(e=>getEffectiveStatus(e)!=='exit');
         const alerts = [];
+        // v163: thông báo HĐ sắp hết hạn CHỈ cho các bộ phận được cấp quyền Contract (không theo quyền Dashboard)
+        const _ctrRestrictedN = (typeof window._contractsRestricted==='function') ? window._contractsRestricted() : false;
+        const _ctrAllowedN = (typeof window._contractsAllowedDepts==='function') ? window._contractsAllowedDepts() : null;
+        const _ctrCanSeeN = (deptId)=>{ if(!_ctrRestrictedN) return true; if(_ctrAllowedN===null) return true; return _ctrAllowedN.includes(deptId); };
 
         working.forEach(e=>{
+          if(_ctrRestrictedN && !_ctrCanSeeN(e.deptId)) return; // v163: lọc theo quyền Contract
           const cd = DB.customData[e.id]||{};
           const endRaw = cd.contractEnd || cd.currentContractEnd || '';
           if(!endRaw) return;
@@ -13702,6 +13707,26 @@ function renderContracts(main){
         </div>
       `}
     </div>
+
+    <!-- v163: GHI CHÚ — admin edit, bộ phận chỉ xem -->
+    ${(()=>{
+      const note = DB.contractNote || '';
+      const isAdm = (typeof window.isAdmin==='function') ? window.isAdmin() : false;
+      if(!note && !isAdm) return ''; // bộ phận không thấy card nếu admin chưa ghi gì
+      return `
+      <div class="card" style="margin-top:16px;border:1px solid rgba(212,165,116,.35)">
+        <div class="card-head">
+          <div>
+            <div class="card-title">📌 Ghi <em>chú</em></div>
+            <div class="card-sub">${isAdm ? 'Chỉ admin được sửa · bộ phận chỉ xem' : 'Ghi chú từ P&C'}</div>
+          </div>
+          ${isAdm ? `<button class="btn btn-primary" onclick="_editContractNote()">${ICONS.edit} Sửa ghi chú</button>` : ''}
+        </div>
+        <div style="padding:4px 18px 18px">
+          <div style="padding:14px 16px;background:rgba(212,165,116,.06);border:1px solid var(--border);border-radius:10px;font-size:13.5px;line-height:1.9;color:var(--ink);white-space:pre-wrap;min-height:40px">${note ? escapeHtml(note) : '<span style="color:var(--ink-muted);font-style:italic">Chưa có ghi chú. Bấm "Sửa ghi chú" để thêm.</span>'}</div>
+        </div>
+      </div>`;
+    })()}
 
     <!-- Cơ cấu loại HĐ — v161: ẩn với user bị giới hạn -->
     ${_ctrRestricted ? '' : `
@@ -27906,6 +27931,29 @@ function _saveRosterGuide(){
   toast('✅ Đã lưu hướng dẫn','success');
   render();
 }
+
+// ── v163: Ghi chú Hợp đồng (CHỈ ADMIN sửa, bộ phận chỉ xem) ──
+window._editContractNote = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được sửa ghi chú','warning'); return; }
+  const cur = DB.contractNote || '';
+  openModal(`
+    <div class="modal-head"><div class="modal-title">📌 Sửa Ghi chú Hợp đồng</div><div class="modal-sub">Nội dung này hiển thị cho các bộ phận (chỉ xem)</div></div>
+    <textarea id="_cnEdit" placeholder="Nhập ghi chú cho các bộ phận..." style="width:100%;min-height:220px;padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elev);color:var(--ink);font-size:13px;line-height:1.9;font-family:inherit;resize:vertical;box-sizing:border-box">${escapeHtml(cur)}</textarea>
+    <div style="margin-top:12px;display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal()">Hủy</button>
+      <button class="btn btn-primary" onclick="_saveContractNote()">💾 Lưu</button>
+    </div>
+  `);
+};
+window._saveContractNote = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được sửa ghi chú','warning'); return; }
+  const val = document.getElementById('_cnEdit').value.trim();
+  DB.contractNote = val;
+  saveData(['contractNote']);
+  closeModal();
+  toast('✅ Đã lưu ghi chú','success');
+  render();
+};
 
 // ── Xuất Excel Mã Ca ──
 function _scExportExcel(){
