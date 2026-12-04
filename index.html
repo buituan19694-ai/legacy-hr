@@ -39806,6 +39806,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
+window.APP_BUILD = 'v164'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v164'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
