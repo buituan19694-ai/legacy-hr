@@ -29028,13 +29028,18 @@ window._rosterDeptSeq = function(deptId, deptEmps, savedOrder){
 window._rosterSectionRow = function(deptId, s, totalCols){
   const isAdm = (typeof window.isAdmin==='function' && window.isAdmin());
   const secRowId = '__sec__'+s.id;
-  const adminBtns = isAdm ? `<span style="margin-left:12px;display:inline-flex;gap:6px;vertical-align:middle">`
-      + `<button onclick="event.stopPropagation();_rosterRenameSection('${deptId}','${s.id}')" title="Đổi tên khu vực" style="background:transparent;border:none;color:var(--accent);cursor:pointer;font-size:13px;padding:0">✎</button>`
-      + `<button onclick="event.stopPropagation();_rosterDeleteSection('${deptId}','${s.id}')" title="Xóa khu vực" style="background:transparent;border:none;color:var(--danger);cursor:pointer;font-size:13px;padding:0">✕</button>`
+  const adminBtns = isAdm ? `<span style="margin-left:10px;display:inline-flex;gap:6px;vertical-align:middle">`
+      + `<button onclick="event.stopPropagation();_rosterRenameSection('${deptId}','${s.id}')" title="Đổi tên khu vực" style="background:transparent;border:none;color:var(--teal);cursor:pointer;font-size:12px;padding:0">✎</button>`
+      + `<button onclick="event.stopPropagation();_rosterDeleteSection('${deptId}','${s.id}')" title="Xóa khu vực" style="background:transparent;border:none;color:var(--danger);cursor:pointer;font-size:12px;padding:0">✕</button>`
       + `</span>` : '';
-  return `<tr data-roster-row="${secRowId}" data-roster-dept="${deptId}" data-roster-sec="1" draggable="true" ondragstart="_rDragStart(event,'${secRowId}','${deptId}')" ondragover="_rDragOver(event,'${deptId}')" ondrop="_rDrop(event,'${secRowId}','${deptId}')" ondragend="_rDragEnd(event)" style="background:rgba(212,165,116,.13);border-top:1px solid var(--accent);border-bottom:1px solid var(--accent);cursor:grab">
-    <td colspan="${totalCols}" style="padding:6px 12px 6px 30px;font-size:11.5px;font-weight:700;color:var(--accent);position:sticky;left:0;background:rgba(240,228,210,1);z-index:2;letter-spacing:.02em;white-space:nowrap">
-      <span style="opacity:.5;cursor:grab" title="Kéo để di chuyển khu vực">⠿</span> ▸ ${escapeHtml(s.name)}${adminBtns}
+  // Màu teal (khác hẳn amber của bộ phận). Nhãn ghim cố định trái bằng inner position:sticky.
+  return `<tr data-roster-row="${secRowId}" data-roster-dept="${deptId}" data-roster-sec="1" draggable="true" ondragstart="_rDragStart(event,'${secRowId}','${deptId}')" ondragover="_rDragOver(event,'${deptId}')" ondrop="_rDrop(event,'${secRowId}','${deptId}')" ondragend="_rDragEnd(event)" style="cursor:grab">
+    <td colspan="${totalCols}" style="padding:0;border-top:1px solid var(--teal);border-bottom:1px solid var(--teal);background:rgba(0,150,136,.10)">
+      <div style="position:sticky;left:0;z-index:3;display:inline-flex;align-items:center;gap:7px;padding:3px 16px 3px 42px;font-size:10px;font-weight:600;color:var(--teal);letter-spacing:.02em;white-space:nowrap;background:var(--bg-card);border-right:1px solid rgba(0,150,136,.25)">
+        <span style="opacity:.5;cursor:grab" title="Kéo để di chuyển khu vực">⠿</span>
+        <span style="display:inline-block;width:12px;border-top:2px solid var(--teal);opacity:.55"></span>
+        <span style="text-transform:uppercase;font-size:9.5px">${escapeHtml(s.name)}</span>${adminBtns}
+      </div>
     </td>
   </tr>`;
 };
@@ -30017,7 +30022,7 @@ window._rosterExportPDF = function(type){
     const dow=new Date(yr,mo-1,d).getDay();
     const isSun=dow===0, isSat=dow===6;
     const isHolTS = holidayDaysTS.has(d);
-    dayHeaders+=`<th style="padding:3px 1px;font-size:7pt;text-align:center;min-width:22px;color:${isHolTS?'#fff':isSun?'#c62828':isSat?'#1565c0':'#333'};${isHolTS?'background:#c62828;border-radius:3px':''}">${d}<br><span style="font-size:6pt">${dayNames[dow]}</span></th>`;
+    dayHeaders+=`<th style="padding:3px 1px;font-size:7pt;text-align:center;width:24px;min-width:24px;max-width:24px;color:${isHolTS?'#fff':isSun?'#c62828':isSat?'#1565c0':'#333'};${isHolTS?'background:#c62828;border-radius:3px':''}">${d}<br><span style="font-size:6pt">${dayNames[dow]}</span></th>`;
   }
 
   // Pre-scan work codes for timesheet PDF
@@ -30091,7 +30096,15 @@ window._rosterExportPDF = function(type){
       ${_needSignCol ? '<td style="background:#f0f1fa"></td>' : ''}
     </tr>`;
   };
-  emps.forEach(e=>{
+  // v167: dựng danh sách xen kẽ Nhân viên + dòng Khu vực (giống web) để in ra PDF cũng có section
+  const _pdfByDept = {}; const _pdfDeptSeqOrder = [];
+  emps.forEach(e=>{ const d=e.deptId||'_none'; if(!_pdfByDept[d]){ _pdfByDept[d]=[]; _pdfDeptSeqOrder.push(d); } _pdfByDept[d].push(e); });
+  const pdfItems = [];
+  _pdfDeptSeqOrder.forEach(did=>{
+    const seq = (typeof window._rosterDeptSeq==='function') ? window._rosterDeptSeq(did, _pdfByDept[did], savedOrder) : _pdfByDept[did].map(e=>({t:'e',e}));
+    seq.forEach(it=>{ if(it.t==='s') pdfItems.push({__sec:true, deptId:did, s:it.s}); else pdfItems.push(it.e); });
+  });
+  pdfItems.forEach(e=>{
     const dName = depts.find(d=>d.id===e.deptId)?.name||'';
     if(dName!==curDept){
       // Flush dept subtotal for previous dept
@@ -30100,6 +30113,10 @@ window._rosterExportPDF = function(type){
       curDept = dName;
       rows += `<tr style="background:#e8eaf6"><td colspan="${pdfTotalCols}" style="font-weight:700;color:#1a237e;padding:5px 6px;font-size:9pt">📂 ${escapeHtml(dName)}</td></tr>`;
       stt = 0;
+    }
+    if(e.__sec){ // v167: dòng Khu vực — teal, nhỏ hơn dòng bộ phận
+      rows += `<tr style="background:#e3f3f0"><td colspan="${pdfTotalCols}" style="font-weight:600;color:#1a8a78;padding:2px 6px 2px 22px;font-size:7.5pt;letter-spacing:.02em;text-transform:uppercase;border-top:1px solid #9fd8cd;border-bottom:1px solid #9fd8cd">▸ ${escapeHtml(e.s.name)}</td></tr>`;
+      return;
     }
     stt++;
     const rd = rosterData[e.id]||{};
@@ -30258,9 +30275,9 @@ window._rosterExportPDF = function(type){
   const subtitle = `${emps.length} nhân viên · ${deptLabel}`;
 
   // Work code summary headers for timesheet PDF
-  const wcHeaders = type==='timesheet' ? pdfWcArr.map(wc=>`<th style="padding:3px 1px;font-size:7pt;text-align:center;min-width:20px">${wc}</th>`).join('') : '';
+  const wcHeaders = type==='timesheet' ? pdfWcArr.map(wc=>`<th style="padding:3px 1px;font-size:7pt;text-align:center;width:26px;min-width:26px">${wc}</th>`).join('') : '';
   // 🚨 v91: Shift-code summary headers for roster PDF (PH, AD1, ...)
-  const scHeaders = type==='roster' ? pdfScArr.map(c=>`<th style="padding:3px 1px;font-size:7pt;text-align:center;min-width:20px">${escapeHtml(c)}</th>`).join('') : '';
+  const scHeaders = type==='roster' ? pdfScArr.map(c=>`<th style="padding:3px 1px;font-size:7pt;text-align:center;width:26px;min-width:26px">${escapeHtml(c)}</th>`).join('') : '';
 
   // 🚨 v60: với tài khoản admin → chữ ký là "Tổng quản lý / General Manager"
   // Với tài khoản khác (trưởng bộ phận) → giữ nguyên "Trưởng bộ phận / Head of Department"
@@ -30284,14 +30301,14 @@ window._rosterExportPDF = function(type){
 
   _openPDF(title,
     `<table style="border-collapse:collapse;width:100%"><thead><tr style="background:#e8eaf6;color:#1a237e">
-      <th style="width:25px;padding:3px">#</th>
-      <th style="width:55px;padding:3px">Mã NV</th>
-      <th style="text-align:left;padding:3px 4px;min-width:100px">Họ tên</th>
+      <th style="width:25px;min-width:25px;padding:3px">#</th>
+      <th style="width:55px;min-width:55px;padding:3px">Mã NV</th>
+      <th style="text-align:left;padding:3px 4px;width:140px">Họ tên</th>
       ${dayHeaders}
       ${wcHeaders}
       ${scHeaders}
-      <th style="width:35px;padding:3px;background:#c5cae9;color:#1a237e;font-weight:700">TOTAL</th>
-      ${_needSignCol ? '<th style="min-width:85px;padding:3px;background:#fff9c4;color:#8d6e00;font-weight:700;border-left:1px dashed #999">Chữ ký</th>' : ''}
+      <th style="width:38px;min-width:38px;padding:3px;background:#c5cae9;color:#1a237e;font-weight:700">TOTAL</th>
+      ${_needSignCol ? '<th style="min-width:180px;padding:3px;background:#fff9c4;color:#8d6e00;font-weight:700;border-left:1px dashed #999">Chữ ký</th>' : ''}
     </tr></thead><tbody>${rows}</tbody></table>${signatureFooter}`,
     subtitle, undefined, {landscape:true}
   );
@@ -39901,7 +39918,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v166'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v166'
+window.APP_BUILD = 'v168'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v168'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
