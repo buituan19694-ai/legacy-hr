@@ -29029,18 +29029,19 @@ window._rosterSectionRow = function(deptId, s, totalCols){
   const isAdm = (typeof window.isAdmin==='function' && window.isAdmin());
   const secRowId = '__sec__'+s.id;
   const adminBtns = isAdm ? `<span style="margin-left:10px;display:inline-flex;gap:6px;vertical-align:middle">`
-      + `<button onclick="event.stopPropagation();_rosterRenameSection('${deptId}','${s.id}')" title="Đổi tên khu vực" style="background:transparent;border:none;color:var(--ink-dim);cursor:pointer;font-size:12px;padding:0">✎</button>`
+      + `<button onclick="event.stopPropagation();_rosterRenameSection('${deptId}','${s.id}')" title="Đổi tên khu vực" style="background:transparent;border:none;color:var(--teal);cursor:pointer;font-size:12px;padding:0">✎</button>`
       + `<button onclick="event.stopPropagation();_rosterDeleteSection('${deptId}','${s.id}')" title="Xóa khu vực" style="background:transparent;border:none;color:var(--danger);cursor:pointer;font-size:12px;padding:0">✕</button>`
       + `</span>` : '';
-  // v168: nhãn đặt trong ô HỌ TÊN (sticky left:90px — ô ĐƠN nên ghim chắc như cột tên, không bị cuộn mất).
-  // 3 ô đầu sticky giống dòng nhân viên; phần còn lại colspan. Màu xám nhẹ trung tính (không teal), nhỏ hơn dòng bộ phận.
-  return `<tr data-roster-row="${secRowId}" data-roster-dept="${deptId}" data-roster-sec="1" draggable="true" ondragstart="_rDragStart(event,'${secRowId}','${deptId}')" ondragover="_rDragOver(event,'${deptId}')" ondrop="_rDrop(event,'${secRowId}','${deptId}')" ondragend="_rDragEnd(event)" style="cursor:grab;border-top:1px solid var(--border);border-bottom:1px solid var(--border)">
-    <td style="position:sticky;left:0;z-index:3;width:30px;background:var(--bg-elev);border-right:2px solid var(--border-strong)"></td>
-    <td style="position:sticky;left:30px;z-index:3;background:var(--bg-elev)"></td>
-    <td style="position:sticky;left:90px;z-index:3;background:var(--bg-elev);padding:3px 16px 3px 4px;font-size:9.5px;font-weight:600;color:var(--ink-dim);letter-spacing:.04em;white-space:nowrap;text-transform:uppercase">
-      <span style="opacity:.4;cursor:grab" title="Kéo để di chuyển khu vực">⠿</span> <span style="color:var(--ink-muted)">▸</span> ${escapeHtml(s.name)}${adminBtns}
+  // v169: nhãn đặt trong ô HỌ TÊN (sticky left:90px — ô ĐƠN nên ghim chắc như cột tên, không bị cuộn mất).
+  // 3 ô đầu sticky giống dòng nhân viên; phần còn lại colspan. Chữ TEAL rõ (dễ nhìn), nền teal rất nhạt, nhỏ hơn dòng bộ phận.
+  const _secBg = 'linear-gradient(rgba(26,138,120,.08),rgba(26,138,120,.08)), var(--bg-card)';
+  return `<tr data-roster-row="${secRowId}" data-roster-dept="${deptId}" data-roster-sec="1" draggable="true" ondragstart="_rDragStart(event,'${secRowId}','${deptId}')" ondragover="_rDragOver(event,'${deptId}')" ondrop="_rDrop(event,'${secRowId}','${deptId}')" ondragend="_rDragEnd(event)" style="cursor:grab;border-top:1px solid rgba(26,138,120,.3);border-bottom:1px solid rgba(26,138,120,.3)">
+    <td style="position:sticky;left:0;z-index:3;width:30px;background:${_secBg};border-right:2px solid var(--border-strong)"></td>
+    <td style="position:sticky;left:30px;z-index:3;background:${_secBg}"></td>
+    <td style="position:sticky;left:90px;z-index:3;background:${_secBg};padding:3px 16px 3px 4px;font-size:10px;font-weight:700;color:var(--teal);letter-spacing:.04em;white-space:nowrap;text-transform:uppercase">
+      <span style="opacity:.5;cursor:grab;color:var(--teal)" title="Kéo để di chuyển khu vực">⠿</span> <span>▸</span> ${escapeHtml(s.name)}${adminBtns}
     </td>
-    <td colspan="${totalCols-3}" style="background:var(--bg-elev)"></td>
+    <td colspan="${totalCols-3}" style="background:${_secBg}"></td>
   </tr>`;
 };
 // Admin: thêm khu vực (đặt ở Bảng Ca)
@@ -39918,7 +39919,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v169'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v169'
+window.APP_BUILD = 'v170'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v170'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
