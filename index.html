@@ -13465,12 +13465,14 @@ function exportContractExcel(){
 }
 function renderContracts(main){
   const today = new Date();
-  // v161: phân quyền theo bộ phận — user bị giới hạn chỉ xem HĐ sắp hết hạn của BP mình (view-only)
+  // v162: phân quyền theo bộ phận — ADMIN TOÀN QUYỀN quyết định.
+  // Non-admin chỉ xem HĐ sắp hết hạn của đúng các BP admin đã tick (view-only). Không tick = không thấy BP nào.
   const _ctrRestricted = (typeof window._contractsRestricted === 'function') ? window._contractsRestricted() : false;
-  const _ctrAllowedDepts = (typeof window._contractsAllowedDepts === 'function') ? window._contractsAllowedDepts() : [];
+  const _ctrAllowedDepts = (typeof window._contractsAllowedDepts === 'function') ? window._contractsAllowedDepts() : null;
   const _ctrCanSeeDept = (deptId) => {
-    if(!_ctrRestricted || _ctrAllowedDepts.length === 0) return true;
-    return _ctrAllowedDepts.includes(deptId);
+    if(!_ctrRestricted) return true;            // admin = xem tất cả
+    if(_ctrAllowedDepts === null) return true;  // an toàn: sentinel admin
+    return _ctrAllowedDepts.includes(deptId);   // chỉ BP đã tick (mảng rỗng = không BP nào)
   };
   const activeEmpsAll = DB.employees.filter(e => e.status !== 'exit');
   const activeEmpIds = new Set(activeEmpsAll.map(e=>e.id));
@@ -29468,26 +29470,18 @@ window._rosterCanAccessDept = function(deptId){
   return allowed.includes(deptId);
 };
 
-// v161: Contracts per-department permission (giống Duty Roster)
-// Trả về [] = xem tất cả (admin / full). Ngược lại = danh sách bộ phận được xem, hoặc BP của chính mình.
+// v162: Contracts per-department — ADMIN TOÀN QUYỀN kiểm soát.
+// Non-admin CHỈ xem đúng các bộ phận admin đã tick (perms.contractsDepts).
+// KHÔNG fallback về BP của chính họ. KHÔNG có "full = xem tất cả". Không tick = không xem BP nào.
 window._contractsAllowedDepts = function(){
-  if(window.isAdmin()) return []; // empty = all
+  if(window.isAdmin()) return null; // null = admin, xem tất cả (phân biệt với [] = không BP nào)
   const perms = window.currentUserData?.permissions || {};
-  const perm = perms.contracts || 'none';
-  if(perm === 'full') return []; // full = all depts
   const deptList = perms.contractsDepts;
-  if(Array.isArray(deptList) && deptList.length > 0) return deptList;
-  // Fallback: bộ phận của chính user
-  const ownDept = window.currentUserData?.deptId;
-  return ownDept ? [ownDept] : [];
+  return Array.isArray(deptList) ? deptList : []; // chỉ các BP admin đã tick ([] = không xem được BP nào)
 };
-// true nếu user KHÔNG phải admin/full → chỉ xem được bộ phận mình (view-only, ẩn chỉ số)
+// true nếu user KHÔNG phải admin → luôn view-only + chỉ thấy BP được tick
 window._contractsRestricted = function(){
-  if(window.isAdmin()) return false;
-  const perms = window.currentUserData?.permissions || {};
-  const perm = perms.contracts || 'none';
-  if(perm === 'full') return false;
-  return true; // view/edit nhưng không full → giới hạn theo bộ phận
+  return !window.isAdmin();
 };
 
 // Dashboard per-department permission helpers
@@ -30797,9 +30791,9 @@ window.openAccountModal = async function(uid=null){
         return `<label style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0;font-size:12px;cursor:pointer"><input type="checkbox" class="_permCtrDeptCb" value="${d.id}" ${checked} onchange="document.getElementById('_permCtrDeptAll').checked=document.querySelectorAll('._permCtrDeptCb:not(:checked)').length===0" style="accent-color:var(--accent)"> ${escapeHtml(d.name)}</label>`;
       }).join('');
       const allChecked = deptsCur.length>0 && savedDepts.length>=deptsCur.length;
-      return `<tr id="contractsDeptsRow" style="display:${cur==='none'||cur==='full'?'none':''}">
+      return `<tr id="contractsDeptsRow" style="display:${cur==='none'?'none':''}">
         <td colspan="2" style="padding:8px 14px;padding-left:28px">
-          <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">└ Phân quyền theo <strong>Bộ phận</strong> <span style="font-size:10px">(bỏ trống = chỉ xem BP của mình · chỉ thấy HĐ sắp hết hạn, view-only)</span></div>
+          <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">└ Phân quyền theo <strong>Bộ phận</strong> <span style="font-size:10px">(tick BP được xem · không tick = không xem được BP nào · chỉ thấy HĐ sắp hết hạn, view-only)</span></div>
           <div style="display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px;background:var(--bg-elev);border-radius:6px;border:1px solid var(--border)">
             <label style="display:inline-flex;align-items:center;gap:4px;margin:3px 10px 3px 0;font-size:12px;font-weight:600;cursor:pointer;color:var(--accent)"><input type="checkbox" id="_permCtrDeptAll" ${allChecked?'checked':''} onchange="_toggleAllCtrDeptCb(this.checked)" style="accent-color:var(--accent)"> Tất cả</label>
             ${deptCheckboxes}
@@ -30867,10 +30861,10 @@ window.onPermChange = function(module, val){
     // Show dept checkboxes only for view/edit (not none, not full)
     if(deptRow) deptRow.style.display = (val==='view'||val==='edit') ? '' : 'none';
   }
-  // v161: Contracts per-dept
+  // v162: Contracts per-dept — hiện ô chọn BP cho mọi mức có quyền vào (view/edit/full), chỉ ẩn khi 'none'
   if(module === 'contracts'){
     const deptRow = document.getElementById('contractsDeptsRow');
-    if(deptRow) deptRow.style.display = (val==='view'||val==='edit') ? '' : 'none';
+    if(deptRow) deptRow.style.display = (val==='none') ? 'none' : '';
   }
 };
 
@@ -30904,11 +30898,11 @@ window.saveAccount = async function(uid){
   const dutyRosterDepts = Array.from(deptCbs).map(cb=>cb.value);
   if(dutyRosterDepts.length > 0) perms.dutyRosterDepts = dutyRosterDepts;
   else delete perms.dutyRosterDepts; // empty = fallback to own dept
-  // v161: Per-department permissions for Contracts
+  // v162: Per-department permissions for Contracts — admin toàn quyền; không tick = không xem BP nào (không fallback)
   const ctrDeptCbs = document.querySelectorAll('._permCtrDeptCb:checked');
   const contractsDepts = Array.from(ctrDeptCbs).map(cb=>cb.value);
   if(contractsDepts.length > 0) perms.contractsDepts = contractsDepts;
-  else delete perms.contractsDepts; // empty = fallback to own dept
+  else delete perms.contractsDepts; // không tick = undefined → helper trả [] → không xem BP nào
 
   if(!uid){
     const name  = document.getElementById('acc_name')?.value.trim();
