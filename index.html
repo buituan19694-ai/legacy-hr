@@ -2030,6 +2030,10 @@ function saveData(changedKeys=null){
         .filter(k=>!FS_DYNAMIC_KEYS.includes(k));
       const snapshot = {_lastSaved: DB._lastSaved};
       flatKeys.forEach(k=>{ if(DB[k]!==undefined) snapshot[k]=DB[k]; });
+      // 🚨 v174: cũng backup plRevenue/plActionPlan vào localStorage (dù là dynamic key) — nhỏ gọn,
+      // để nhập doanh thu xong tải lại KHÔNG mất tháng dù cloud chưa kịp sync (cold-load đã MERGE local∪cloud).
+      if(DB.plRevenue && !Array.isArray(DB.plRevenue)) snapshot.plRevenue = DB.plRevenue;
+      if(DB.plActionPlan && !Array.isArray(DB.plActionPlan)) snapshot.plActionPlan = DB.plActionPlan;
       // employees: lưu không có photo (tránh base64 chiếm quota)
       snapshot.employees = (DB.employees||[]).map(e=>{ const {photo,...r}=e; return r; });
       localStorage.setItem(STORE_KEY, JSON.stringify(snapshot));
@@ -38154,7 +38158,31 @@ fbAuth.onAuthStateChanged(async user => {
           if(Object.keys(dynamicAccum.payrollData).length){ DB.payrollData=dynamicAccum.payrollData; hasCloud=true; }
           if(Object.keys(dynamicAccum.hrGardenPlan||{}).length){ DB.hrGardenPlan=dynamicAccum.hrGardenPlan; hasCloud=true; }
           // 🚨 v24: P&L Review data — merge từ pldata_YYYY shards
-          if(Object.keys(dynamicAccum.plRevenue).length){ DB.plRevenue=dynamicAccum.plRevenue; hasCloud=true; }
+          // 🚨 v174 FIX: MERGE (KHÔNG replace) cloud với bản local/localStorage.
+          // Bug cũ: cold-load REPLACE → nếu cloud thiếu tháng nào (chưa kịp sync) thì mất tháng đó ở local
+          // → "nhập doanh thu xong tải lại mất tháng 1-12, chỉ còn tháng vừa khóa/lưu (T8)".
+          // Giờ giữ tháng của CẢ local lẫn cloud; tháng trùng → bản _ts mới hơn thắng (merge field-level).
+          if(Object.keys(dynamicAccum.plRevenue).length){
+            const _cloudPL = dynamicAccum.plRevenue;
+            const _localPL = (DB.plRevenue && !Array.isArray(DB.plRevenue)) ? DB.plRevenue : {};
+            const _mergedPL = {..._localPL};
+            Object.entries(_cloudPL).forEach(([yr, cYrData])=>{
+              const lYrData = _mergedPL[yr] || {};
+              const mYr = {...lYrData};
+              Object.entries(cYrData||{}).forEach(([mo, cMo])=>{
+                const lMo = lYrData[mo];
+                if(lMo && typeof lMo==='object' && cMo && typeof cMo==='object'){
+                  const lTs = lMo._ts||0, cTs = cMo._ts||0;
+                  mYr[mo] = cTs >= lTs ? {...lMo, ...cMo, _ts:cTs} : {...cMo, ...lMo, _ts:lTs};
+                } else {
+                  mYr[mo] = cMo;
+                }
+              });
+              _mergedPL[yr] = mYr;
+            });
+            DB.plRevenue = _mergedPL;
+            hasCloud=true;
+          }
           if(Object.keys(dynamicAccum.plActionPlan).length){ DB.plActionPlan=dynamicAccum.plActionPlan; hasCloud=true; }
           // Duty Roster: merge từ roster_YYYY_MM shards
           if(dynamicAccum.dutyRoster.length){ DB.dutyRoster=dynamicAccum.dutyRoster; hasCloud=true; }
@@ -39921,7 +39949,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v173'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v173'
+window.APP_BUILD = 'v174'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v174'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
