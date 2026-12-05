@@ -1159,7 +1159,7 @@ function loadData(){
 const FS_DOC_MAP = {
   // Mỗi doc giữ < 500KB để tránh Firestore 1MB limit
   employees:  ['departments'],
-  contracts:  ['contracts','contractNote'],
+  contracts:  ['contracts','contractNote','contractLinks'],
   trainees:   ['trainees','traineeSchedules'],
   workforce:  ['svcData','bonusData','bonusName','courses','casualExtraYears','salaryYears','trainingExtraYears','leaveExtraYears','dormConfig'],
   resign:     ['resignations'],
@@ -13731,6 +13731,32 @@ function renderContracts(main){
         <div style="padding:4px 18px 18px">
           <div style="padding:14px 16px;background:rgba(212,165,116,.06);border:1px solid var(--border);border-radius:10px;font-size:13.5px;line-height:1.9;color:var(--ink);white-space:pre-wrap;min-height:40px">${note ? escapeHtml(note) : '<span style="color:var(--ink-muted);font-style:italic">Chưa có ghi chú. Bấm "Sửa ghi chú" để thêm.</span>'}</div>
         </div>
+      </div>`;
+    })()}
+
+    <!-- v175: LINK BIỂU MẪU — admin thêm/sửa, bộ phận bấm để lấy form -->
+    ${(()=>{
+      const links = Array.isArray(DB.contractLinks) ? DB.contractLinks : [];
+      const isAdm = (typeof window.isAdmin==='function') ? window.isAdmin() : false;
+      if(!links.length && !isAdm) return ''; // bộ phận không thấy card nếu admin chưa thêm link
+      const linkItems = links.length ? links.map(l=>`
+        <div style="display:flex;align-items:center;gap:10px;padding:10px 14px;background:rgba(126,182,232,.07);border:1px solid var(--border);border-radius:10px">
+          <span style="font-size:16px">🔗</span>
+          <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" style="flex:1;color:var(--info);font-weight:600;font-size:13.5px;text-decoration:none;word-break:break-word">${escapeHtml(l.label||l.url)}</a>
+          <a href="${escapeHtml(l.url)}" target="_blank" rel="noopener noreferrer" class="btn" style="font-size:11.5px;padding:4px 12px;white-space:nowrap">Mở ↗</a>
+          ${isAdm ? `<button onclick="_editContractLink('${l.id}')" title="Sửa" style="background:transparent;border:none;color:var(--accent);cursor:pointer;font-size:14px;padding:2px">✎</button>
+          <button onclick="_deleteContractLink('${l.id}')" title="Xóa" style="background:transparent;border:none;color:var(--danger);cursor:pointer;font-size:14px;padding:2px">✕</button>` : ''}
+        </div>`).join('') : `<div style="padding:14px 16px;color:var(--ink-muted);font-style:italic;font-size:13px">Chưa có link nào. Bấm "Thêm link" để thêm biểu mẫu.</div>`;
+      return `
+      <div class="card" style="margin-top:16px;border:1px solid rgba(126,182,232,.35)">
+        <div class="card-head">
+          <div>
+            <div class="card-title">🔗 Biểu mẫu <em>đánh giá</em></div>
+            <div class="card-sub">${isAdm ? 'Chỉ admin được thêm/sửa · bộ phận bấm để lấy form' : 'Bấm vào link để lấy biểu mẫu'}</div>
+          </div>
+          ${isAdm ? `<button class="btn btn-primary" onclick="_addContractLink()">${ICONS.add||'＋'} Thêm link</button>` : ''}
+        </div>
+        <div style="padding:4px 18px 18px;display:flex;flex-direction:column;gap:10px">${linkItems}</div>
       </div>`;
     })()}
 
@@ -27961,6 +27987,73 @@ window._saveContractNote = function(){
   render();
 };
 
+// ── v175: Link biểu mẫu đánh giá (CHỈ ADMIN thêm/sửa/xóa, bộ phận bấm mở) ──
+function _ctrLinkModal(title, label, url, onSaveJs){
+  openModal(`
+    <div class="modal-head"><div class="modal-title">🔗 ${title}</div><div class="modal-sub">Dán link biểu mẫu (Google Form, Drive, SharePoint...) để bộ phận bấm vào lấy</div></div>
+    <div style="display:flex;flex-direction:column;gap:12px">
+      <div>
+        <label style="font-size:12px;color:var(--ink-muted);font-weight:600">Tên hiển thị</label>
+        <input id="_clLabel" type="text" placeholder="VD: Form đánh giá hết thử việc" value="${escapeHtml(label||'')}" style="width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--ink);font-size:13px;box-sizing:border-box">
+      </div>
+      <div>
+        <label style="font-size:12px;color:var(--ink-muted);font-weight:600">Đường link (URL)</label>
+        <input id="_clUrl" type="text" placeholder="https://..." value="${escapeHtml(url||'')}" style="width:100%;margin-top:4px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--ink);font-size:13px;font-family:'JetBrains Mono',monospace;box-sizing:border-box">
+      </div>
+    </div>
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal()">Hủy</button>
+      <button class="btn btn-primary" onclick="${onSaveJs}">💾 Lưu</button>
+    </div>
+  `);
+}
+function _ctrLinkRead(){
+  let url = (document.getElementById('_clUrl').value||'').trim();
+  const label = (document.getElementById('_clLabel').value||'').trim();
+  if(!url){ toast('Vui lòng nhập đường link','warning'); return null; }
+  if(!/^https?:\/\//i.test(url)) url = 'https://' + url; // tự thêm https:// nếu thiếu
+  return { label: label || url, url };
+}
+window._addContractLink = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được thêm link','warning'); return; }
+  _ctrLinkModal('Thêm link biểu mẫu', '', '', '_saveNewContractLink()');
+};
+window._saveNewContractLink = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())) return;
+  const v = _ctrLinkRead(); if(!v) return;
+  if(!Array.isArray(DB.contractLinks)) DB.contractLinks = [];
+  const id = 'cl'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  DB.contractLinks.push({ id, label: v.label, url: v.url });
+  saveData(['contractLinks']);
+  closeModal();
+  toast('✅ Đã thêm link','success');
+  render();
+};
+window._editContractLink = function(id){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được sửa link','warning'); return; }
+  const l = (DB.contractLinks||[]).find(x=>x.id===id); if(!l) return;
+  _ctrLinkModal('Sửa link biểu mẫu', l.label, l.url, `_saveEditContractLink('${id}')`);
+};
+window._saveEditContractLink = function(id){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())) return;
+  const l = (DB.contractLinks||[]).find(x=>x.id===id); if(!l) return;
+  const v = _ctrLinkRead(); if(!v) return;
+  l.label = v.label; l.url = v.url;
+  saveData(['contractLinks']);
+  closeModal();
+  toast('✅ Đã lưu link','success');
+  render();
+};
+window._deleteContractLink = function(id){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được xóa link','warning'); return; }
+  const l = (DB.contractLinks||[]).find(x=>x.id===id); if(!l) return;
+  if(!confirm('Xóa link "'+(l.label||l.url)+'"?')) return;
+  DB.contractLinks = (DB.contractLinks||[]).filter(x=>x.id!==id);
+  saveData(['contractLinks']);
+  toast('🗑 Đã xóa link','success');
+  render();
+};
+
 // ── Xuất Excel Mã Ca ──
 function _scExportExcel(){
   if(typeof XLSX === 'undefined'){ toast('SheetJS chưa tải, thử lại sau','error'); return; }
@@ -39949,7 +40042,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v174'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v174'
+window.APP_BUILD = 'v175'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v175'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
