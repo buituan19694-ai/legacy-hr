@@ -1169,7 +1169,7 @@ const FS_DOC_MAP = {
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
                'contractTemplates','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
-               'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
+               'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','manningViewPassword','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
 // manningPlan + manningActual được shard theo năm qua _pushDynamicKey → KHÔNG để trong FS_DOC_MAP
@@ -31094,12 +31094,23 @@ window.openAccountModal = async function(uid=null){
         return `<label style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0;font-size:12px;cursor:pointer"><input type="checkbox" class="_permMngDeptCb" value="${d.id}" ${checked} onchange="document.getElementById('_permMngDeptAll').checked=document.querySelectorAll('._permMngDeptCb:not(:checked)').length===0" style="accent-color:var(--accent)"> ${escapeHtml(d.name)}</label>`;
       }).join('');
       const allChecked = deptsCur.length>0 && savedDepts.length>=deptsCur.length;
+      // v178: năm được phép xem (admin quyết). Rỗng = tất cả năm.
+      const availYears = [...new Set([new Date().getFullYear(), ...Object.keys(DB.manningPlan||{}).map(Number), ...Object.keys(DB.manningActual||{}).map(Number)])].filter(y=>!isNaN(y)).sort((a,b)=>b-a);
+      const savedYears = perms.manningYears || [];
+      const yearCheckboxes = availYears.map(y=>{
+        const ck = savedYears.includes(y) ? 'checked' : '';
+        return `<label style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0;font-size:12px;cursor:pointer"><input type="checkbox" class="_permMngYearCb" value="${y}" ${ck} style="accent-color:var(--accent)"> ${y}</label>`;
+      }).join('');
       return `<tr id="manningDeptsRow" style="display:${cur==='none'?'none':''}">
         <td colspan="2" style="padding:8px 14px;padding-left:28px">
           <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">└ Phân quyền theo <strong>Bộ phận</strong> <span style="font-size:10px">(tick BP được xem · không tick = không xem được BP nào · KHÔNG thấy lương/ngân sách, view-only)</span></div>
           <div style="display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px;background:var(--bg-elev);border-radius:6px;border:1px solid var(--border)">
             <label style="display:inline-flex;align-items:center;gap:4px;margin:3px 10px 3px 0;font-size:12px;font-weight:600;cursor:pointer;color:var(--accent)"><input type="checkbox" id="_permMngDeptAll" ${allChecked?'checked':''} onchange="_toggleAllMngDeptCb(this.checked)" style="accent-color:var(--accent)"> Tất cả</label>
             ${deptCheckboxes}
+          </div>
+          <div style="font-size:11px;color:var(--ink-muted);margin:8px 0 6px">└ Cho xem <strong>năm</strong> <span style="font-size:10px">(không tick = cho xem tất cả các năm)</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px;background:var(--bg-elev);border-radius:6px;border:1px solid var(--border)">
+            ${yearCheckboxes||'<span style="font-size:11px;color:var(--ink-muted)">Chưa có năm nào</span>'}
           </div>
         </td>
       </tr>`;
@@ -31219,6 +31230,11 @@ window.saveAccount = async function(uid){
   const manningDepts = Array.from(mngDeptCbs).map(cb=>cb.value);
   if(manningDepts.length > 0) perms.manningDepts = manningDepts;
   else delete perms.manningDepts;
+  // v178: năm được phép xem Manning (rỗng = tất cả năm)
+  const mngYearCbs = document.querySelectorAll('._permMngYearCb:checked');
+  const manningYears = Array.from(mngYearCbs).map(cb=>parseInt(cb.value)).filter(y=>!isNaN(y));
+  if(manningYears.length > 0) perms.manningYears = manningYears;
+  else delete perms.manningYears;
 
   if(!uid){
     const name  = document.getElementById('acc_name')?.value.trim();
@@ -40098,7 +40114,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v178'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v178'
+window.APP_BUILD = 'v179'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v179'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
@@ -41926,6 +41942,44 @@ function _saveCBVouchers(){
   });
 }
 
+// v178: mật khẩu xem Manning (admin đặt) — bộ phận phải nhập mới xem được
+window._setManningViewPassword = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được đặt mật khẩu','warning'); return; }
+  const cur = DB.manningViewPassword || '';
+  openModal(`
+    <div class="modal-head"><div class="modal-title">🔑 Mật khẩu xem Manning</div><div class="modal-sub">Bộ phận phải nhập đúng mật khẩu này mới xem được trang Manning (admin không cần)</div></div>
+    <div style="display:flex;flex-direction:column;gap:10px">
+      <input id="_mngPwInput" type="text" placeholder="Nhập mật khẩu (để trống = bỏ bảo vệ)" value="${escapeHtml(cur)}" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--ink);font-size:14px;font-family:'JetBrains Mono',monospace;box-sizing:border-box">
+      <div style="font-size:11px;color:var(--ink-muted)">${cur?'Đang có mật khẩu. Xóa trống rồi Lưu để bỏ yêu cầu mật khẩu.':'Chưa đặt mật khẩu — bộ phận vào xem trực tiếp.'}</div>
+    </div>
+    <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
+      <button class="btn" onclick="closeModal()">Hủy</button>
+      <button class="btn btn-primary" onclick="_saveManningViewPassword()">💾 Lưu</button>
+    </div>
+  `);
+};
+window._saveManningViewPassword = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())) return;
+  const val = (document.getElementById('_mngPwInput').value||'').trim();
+  DB.manningViewPassword = val;
+  saveData(['manningViewPassword']);
+  closeModal();
+  toast(val?'✅ Đã đặt mật khẩu xem Manning':'✅ Đã bỏ mật khẩu','success');
+  render();
+};
+window._submitManningPw = function(){
+  const el = document.getElementById('_mngGatePw');
+  const val = el ? (el.value||'') : '';
+  if(val === (DB.manningViewPassword||'')){
+    window._manningUnlocked = true;
+    render();
+  } else {
+    const err = document.getElementById('_mngGateErr');
+    if(err){ err.textContent = 'Sai mật khẩu, thử lại.'; err.style.display='block'; }
+    if(el){ el.value=''; el.focus(); }
+  }
+};
+
 function renderManning(main){
   if(!window.canDo('manning')){
     main.innerHTML='<div class="topbar"><div class="topbar-left"><h1 class="page-title">🔒 Không có quyền</h1><div class="page-sub">Bạn không được cấp quyền truy cập module Manning & Budget</div></div></div>';
@@ -41966,9 +42020,39 @@ function renderManning(main){
 
   // ═══ v178: NHÁNH VIEW-ONLY cho BỘ PHẬN — chỉ xem định biên (HC) BP được cấp quyền, KHÔNG xem lương ═══
   if(typeof window._manningRestricted==='function' && window._manningRestricted()){
+    // (a) Cổng mật khẩu — nếu admin đã đặt và user chưa mở khóa phiên này
+    const _pw = DB.manningViewPassword || '';
+    if(_pw && !window._manningUnlocked){
+      main.innerHTML = `
+        <div class="topbar"><div class="topbar-left"><h1 class="page-title">Manning <em>& Budget</em></h1><div class="page-sub">Khu vực cần mật khẩu</div></div></div>
+        <div class="card" style="max-width:420px;margin:48px auto;text-align:center;padding:34px 28px">
+          <div style="font-size:42px;margin-bottom:10px">🔒</div>
+          <div style="font-weight:700;font-size:16px;margin-bottom:6px">Nhập mật khẩu để xem Manning</div>
+          <div style="font-size:12px;color:var(--ink-muted);margin-bottom:18px">Mật khẩu do Phòng Nhân tài & Văn hóa cung cấp</div>
+          <input id="_mngGatePw" type="password" placeholder="Mật khẩu..." onkeydown="if(event.key==='Enter')_submitManningPw()" style="width:100%;padding:11px 14px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elev);color:var(--ink);font-size:15px;text-align:center;box-sizing:border-box;margin-bottom:10px">
+          <div id="_mngGateErr" style="display:none;color:var(--danger);font-size:12px;margin-bottom:10px"></div>
+          <button class="btn btn-primary" style="width:100%" onclick="_submitManningPw()">🔓 Mở khóa</button>
+        </div>`;
+      setTimeout(()=>{ const el=document.getElementById('_mngGatePw'); if(el) el.focus(); }, 60);
+      return;
+    }
+    // (b) Lọc năm theo quyền admin cấp (perms.manningYears). Rỗng = tất cả năm.
+    const _permYears = (window.currentUserData?.permissions||{}).manningYears;
+    let _allowedYears = years;
+    if(Array.isArray(_permYears) && _permYears.length){
+      _allowedYears = years.filter(y=>_permYears.includes(y));
+      if(!_allowedYears.length) _allowedYears = _permYears.slice().sort((a,b)=>b-a); // năm admin chọn dù chưa có data
+    }
+    // nếu năm đang xem không thuộc danh sách được phép → chuyển về năm đầu rồi vẽ lại
+    if(_allowedYears.length && !_allowedYears.includes(curYear)){
+      window._manningYear = _allowedYears[0];
+      try{ sessionStorage.setItem('_manningYear', String(_allowedYears[0])); }catch(e){}
+      render();
+      return;
+    }
     const _allowed = (typeof window._manningAllowedDepts==='function') ? (window._manningAllowedDepts()||[]) : [];
     const visDepts = depts.filter(d=> _allowed.includes(d.id));
-    const yearOpts = years.map(y=>`<option value="${y}" ${y===curYear?'selected':''}>${y}</option>`).join('');
+    const yearOpts = _allowedYears.map(y=>`<option value="${y}" ${y===curYear?'selected':''}>${y}</option>`).join('');
     let bodyHtml;
     if(!visDepts.length){
       bodyHtml = `<div class="card" style="padding:40px;text-align:center;color:var(--ink-muted)">Bạn chưa được cấp quyền xem định biên bộ phận nào. Vui lòng liên hệ Phòng Nhân tài & Văn hóa.</div>`;
@@ -43044,6 +43128,7 @@ function renderManning(main){
         </button>
         `}
         <button class="btn btn-primary" onclick="openNewManningYear()" style="font-size:12px">✨ Mở năm mới</button>
+        <button class="btn" style="font-size:12px" onclick="_setManningViewPassword()" title="Đặt mật khẩu để bộ phận xem Manning">🔑 Mật khẩu xem${DB.manningViewPassword?' ✓':''}</button>
         <button class="btn" onclick="exportManningXLSX()">${ICONS.download} Xuất Excel</button>
         <button class="btn" onclick="exportManningPDF()">📄 Xuất PDF</button>
         <label class="btn" style="cursor:pointer">
