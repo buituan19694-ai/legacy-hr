@@ -29732,6 +29732,18 @@ window._contractsRestricted = function(){
   return !window.isAdmin();
 };
 
+// v178: Manning & Budget per-department — ADMIN TOÀN QUYỀN kiểm soát (giống Contracts).
+// Non-admin CHỈ xem đúng các BP admin đã tick (perms.manningDepts), KHÔNG xem mức lương/ngân sách tiền.
+window._manningAllowedDepts = function(){
+  if(window.isAdmin()) return null; // null = admin, xem tất cả
+  const perms = window.currentUserData?.permissions || {};
+  const deptList = perms.manningDepts;
+  return Array.isArray(deptList) ? deptList : []; // chỉ các BP đã tick ([] = không xem BP nào)
+};
+window._manningRestricted = function(){
+  return !window.isAdmin();
+};
+
 // Dashboard per-department permission helpers
 window._dashAllowedDepts = function(){
   if(window.isAdmin()) return []; // empty = all
@@ -31072,6 +31084,25 @@ window.openAccountModal = async function(uid=null){
           </div>
         </td>
       </tr>`;
+    })() : '')
+    // v178: Manning & Budget — phân quyền theo bộ phận (ẩn lương, view-only)
+    + (m.key==='manning' ? (()=>{
+      const deptsCur = DB.departments||[];
+      const savedDepts = perms.manningDepts || [];
+      const deptCheckboxes = deptsCur.map(d=>{
+        const checked = savedDepts.includes(d.id) ? 'checked' : '';
+        return `<label style="display:inline-flex;align-items:center;gap:4px;margin:3px 8px 3px 0;font-size:12px;cursor:pointer"><input type="checkbox" class="_permMngDeptCb" value="${d.id}" ${checked} onchange="document.getElementById('_permMngDeptAll').checked=document.querySelectorAll('._permMngDeptCb:not(:checked)').length===0" style="accent-color:var(--accent)"> ${escapeHtml(d.name)}</label>`;
+      }).join('');
+      const allChecked = deptsCur.length>0 && savedDepts.length>=deptsCur.length;
+      return `<tr id="manningDeptsRow" style="display:${cur==='none'?'none':''}">
+        <td colspan="2" style="padding:8px 14px;padding-left:28px">
+          <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">└ Phân quyền theo <strong>Bộ phận</strong> <span style="font-size:10px">(tick BP được xem · không tick = không xem được BP nào · KHÔNG thấy lương/ngân sách, view-only)</span></div>
+          <div style="display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px;background:var(--bg-elev);border-radius:6px;border:1px solid var(--border)">
+            <label style="display:inline-flex;align-items:center;gap:4px;margin:3px 10px 3px 0;font-size:12px;font-weight:600;cursor:pointer;color:var(--accent)"><input type="checkbox" id="_permMngDeptAll" ${allChecked?'checked':''} onchange="_toggleAllMngDeptCb(this.checked)" style="accent-color:var(--accent)"> Tất cả</label>
+            ${deptCheckboxes}
+          </div>
+        </td>
+      </tr>`;
     })() : '');
     return `<tr style="border-bottom:1px solid var(--border)">
       <td style="padding:8px 14px;font-weight:500;font-size:13px">${m.label}</td>
@@ -31138,6 +31169,11 @@ window.onPermChange = function(module, val){
     const deptRow = document.getElementById('contractsDeptsRow');
     if(deptRow) deptRow.style.display = (val==='none') ? 'none' : '';
   }
+  // v178: Manning per-dept — hiện ô chọn BP cho mọi mức có quyền vào, chỉ ẩn khi 'none'
+  if(module === 'manning'){
+    const deptRow = document.getElementById('manningDeptsRow');
+    if(deptRow) deptRow.style.display = (val==='none') ? 'none' : '';
+  }
 };
 
 // Toggle all department checkboxes in permission modal
@@ -31149,6 +31185,9 @@ window._toggleAllCtrDeptCb = function(checked){
 };
 window._toggleAllDashDeptCb = function(checked){
   document.querySelectorAll('._permDashDeptCb').forEach(cb=>{ cb.checked = checked; });
+};
+window._toggleAllMngDeptCb = function(checked){
+  document.querySelectorAll('._permMngDeptCb').forEach(cb=>{ cb.checked = checked; });
 };
 
 window.saveAccount = async function(uid){
@@ -31175,6 +31214,11 @@ window.saveAccount = async function(uid){
   const contractsDepts = Array.from(ctrDeptCbs).map(cb=>cb.value);
   if(contractsDepts.length > 0) perms.contractsDepts = contractsDepts;
   else delete perms.contractsDepts; // không tick = undefined → helper trả [] → không xem BP nào
+  // v178: Per-department permissions for Manning & Budget — admin toàn quyền; không tick = không xem BP nào
+  const mngDeptCbs = document.querySelectorAll('._permMngDeptCb:checked');
+  const manningDepts = Array.from(mngDeptCbs).map(cb=>cb.value);
+  if(manningDepts.length > 0) perms.manningDepts = manningDepts;
+  else delete perms.manningDepts;
 
   if(!uid){
     const name  = document.getElementById('acc_name')?.value.trim();
@@ -40054,7 +40098,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v177'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v177'
+window.APP_BUILD = 'v178'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v178'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
@@ -41919,6 +41963,68 @@ function renderManning(main){
   if(!DB.manningPlan[curYear].depts) DB.manningPlan[curYear].depts={};
   if(!DB.manningActual[curYear]) DB.manningActual[curYear]={};
   const planYear = DB.manningPlan[curYear].depts;
+
+  // ═══ v178: NHÁNH VIEW-ONLY cho BỘ PHẬN — chỉ xem định biên (HC) BP được cấp quyền, KHÔNG xem lương ═══
+  if(typeof window._manningRestricted==='function' && window._manningRestricted()){
+    const _allowed = (typeof window._manningAllowedDepts==='function') ? (window._manningAllowedDepts()||[]) : [];
+    const visDepts = depts.filter(d=> _allowed.includes(d.id));
+    const yearOpts = years.map(y=>`<option value="${y}" ${y===curYear?'selected':''}>${y}</option>`).join('');
+    let bodyHtml;
+    if(!visDepts.length){
+      bodyHtml = `<div class="card" style="padding:40px;text-align:center;color:var(--ink-muted)">Bạn chưa được cấp quyền xem định biên bộ phận nào. Vui lòng liên hệ Phòng Nhân tài & Văn hóa.</div>`;
+    } else {
+      bodyHtml = visDepts.map(dept=>{
+        const dp = (planYear[dept.id] && Array.isArray(planYear[dept.id].positions)) ? planYear[dept.id].positions : [];
+        const activeRoles = [...new Set(allEmps.filter(e=>e.deptId===dept.id && (e.role||'').trim()).map(e=>e.role.trim()))];
+        const planTitles = dp.map(p=>p.title);
+        const roles = [...new Set([...planTitles, ...activeRoles.filter(r=>!planTitles.includes(r))])];
+        let dPlan=0, dAct=0;
+        const rows = roles.map(title=>{
+          const p = dp.find(x=>x.title===title) || {};
+          const planned = parseInt(p.planned)||0;
+          const actHC = allEmps.filter(e=>e.deptId===dept.id && (e.role||'').trim()===title.trim()).length;
+          dPlan+=planned; dAct+=actHC;
+          const gap = actHC-planned;
+          const gapColor = gap>0?'var(--danger)':(gap<0?'var(--warning)':'var(--success)');
+          const noM = !planned ? `<span style="font-size:9px;padding:1px 5px;border-radius:3px;margin-left:4px;background:rgba(232,185,116,.15);color:var(--warning)">No manning</span>` : '';
+          return `<tr style="border-bottom:1px solid var(--border)">
+            <td style="padding:7px 12px;font-size:12.5px">${escapeHtml(title)}${noM}</td>
+            <td style="padding:7px 12px;text-align:center;font-weight:700;font-family:'JetBrains Mono',monospace">${planned}</td>
+            <td style="padding:7px 12px;text-align:center;font-family:'JetBrains Mono',monospace;color:var(--ink-dim)">${actHC}</td>
+            <td style="padding:7px 12px;text-align:center;font-family:'JetBrains Mono',monospace;color:${gapColor};font-weight:600">${gap>0?'+':''}${gap}</td>
+          </tr>`;
+        }).join('');
+        return `<div class="card" style="margin-bottom:14px;overflow:hidden;padding:0">
+          <div style="padding:12px 16px;background:var(--bg-elev);border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px">
+            <div style="font-weight:700;font-size:14px;color:var(--accent)">📁 ${escapeHtml(dept.name)} <span style="font-size:11px;color:var(--ink-muted);font-weight:400">${roles.length} vị trí</span></div>
+            <div style="font-size:12px;color:var(--ink-muted)">Định biên: <b style="color:var(--ink)">${dPlan}</b> · Hiện tại: <b style="color:var(--ink)">${dAct}</b></div>
+          </div>
+          <div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;min-width:420px">
+            <thead><tr style="background:var(--bg-elev);border-bottom:2px solid var(--border-strong)">
+              <th style="padding:8px 12px;text-align:left;font-size:10px;font-weight:700;color:var(--ink-muted)">VỊ TRÍ</th>
+              <th style="padding:8px 12px;text-align:center;font-size:10px;font-weight:700;color:var(--ink-muted)">ĐỊNH BIÊN</th>
+              <th style="padding:8px 12px;text-align:center;font-size:10px;font-weight:700;color:var(--ink-muted)">HIỆN TẠI</th>
+              <th style="padding:8px 12px;text-align:center;font-size:10px;font-weight:700;color:var(--ink-muted)">CHÊNH</th>
+            </tr></thead>
+            <tbody>${rows||'<tr><td colspan="4" style="padding:20px;text-align:center;color:var(--ink-muted)">Chưa có vị trí nào</td></tr>'}</tbody>
+          </table></div>
+        </div>`;
+      }).join('');
+    }
+    main.innerHTML = `
+      <div class="topbar"><div class="topbar-left">
+        <h1 class="page-title">Manning <em>& Budget</em></h1>
+        <div class="page-sub">Định biên nhân sự · Xem theo bộ phận được cấp quyền</div>
+      </div></div>
+      <div class="card" style="margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+        <span style="font-size:13px;font-weight:600">📅 Năm:</span>
+        <select onchange="window._manningYear=parseInt(this.value);sessionStorage.setItem('_manningYear',this.value);render()" style="padding:7px 12px;background:var(--bg-elev);border:1px solid var(--border);border-radius:6px;color:var(--ink);font-size:13px">${yearOpts}</select>
+        <span style="font-size:11.5px;color:var(--ink-muted)">· Chỉ xem định biên (HC) · không bao gồm lương / ngân sách</span>
+      </div>
+      ${bodyHtml}
+    `;
+    return;
+  }
 
   const fmtVND = v=>v?Math.round(v).toLocaleString('vi'):'—';
   const fmtM   = v=>v?(Math.round(v/1e6*10)/10).toLocaleString('vi')+'M':'—';
