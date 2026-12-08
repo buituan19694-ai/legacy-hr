@@ -1169,7 +1169,7 @@ const FS_DOC_MAP = {
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
                'contractTemplates','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
-               'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','manningViewPassword','cbVoucherReqFields',
+               'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
 // manningPlan + manningActual được shard theo năm qua _pushDynamicKey → KHÔNG để trong FS_DOC_MAP
@@ -31112,6 +31112,8 @@ window.openAccountModal = async function(uid=null){
           <div style="display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px;background:var(--bg-elev);border-radius:6px;border:1px solid var(--border)">
             ${yearCheckboxes||'<span style="font-size:11px;color:var(--ink-muted)">Chưa có năm nào</span>'}
           </div>
+          <div style="font-size:11px;color:var(--ink-muted);margin:8px 0 6px">└ <strong>Mật khẩu</strong> vào xem Manning <span style="font-size:10px">(bộ phận phải nhập đúng mới vào được · để trống = không cần mật khẩu)</span></div>
+          <input type="text" class="_permMngPassword" value="${escapeHtml(perms.manningPassword||'')}" placeholder="Đặt mật khẩu cho tài khoản này..." style="width:280px;max-width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:13px;font-family:'JetBrains Mono',monospace;box-sizing:border-box">
         </td>
       </tr>`;
     })() : '');
@@ -31235,6 +31237,11 @@ window.saveAccount = async function(uid){
   const manningYears = Array.from(mngYearCbs).map(cb=>parseInt(cb.value)).filter(y=>!isNaN(y));
   if(manningYears.length > 0) perms.manningYears = manningYears;
   else delete perms.manningYears;
+  // v179: mật khẩu vào xem Manning (per-account, rỗng = không cần)
+  const mngPwEl = document.querySelector('._permMngPassword');
+  const manningPassword = mngPwEl ? (mngPwEl.value||'').trim() : '';
+  if(manningPassword) perms.manningPassword = manningPassword;
+  else delete perms.manningPassword;
 
   if(!uid){
     const name  = document.getElementById('acc_name')?.value.trim();
@@ -40114,7 +40121,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v179'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v179'
+window.APP_BUILD = 'v180'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v180'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
@@ -41942,35 +41949,12 @@ function _saveCBVouchers(){
   });
 }
 
-// v178: mật khẩu xem Manning (admin đặt) — bộ phận phải nhập mới xem được
-window._setManningViewPassword = function(){
-  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được đặt mật khẩu','warning'); return; }
-  const cur = DB.manningViewPassword || '';
-  openModal(`
-    <div class="modal-head"><div class="modal-title">🔑 Mật khẩu xem Manning</div><div class="modal-sub">Bộ phận phải nhập đúng mật khẩu này mới xem được trang Manning (admin không cần)</div></div>
-    <div style="display:flex;flex-direction:column;gap:10px">
-      <input id="_mngPwInput" type="text" placeholder="Nhập mật khẩu (để trống = bỏ bảo vệ)" value="${escapeHtml(cur)}" style="width:100%;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-card);color:var(--ink);font-size:14px;font-family:'JetBrains Mono',monospace;box-sizing:border-box">
-      <div style="font-size:11px;color:var(--ink-muted)">${cur?'Đang có mật khẩu. Xóa trống rồi Lưu để bỏ yêu cầu mật khẩu.':'Chưa đặt mật khẩu — bộ phận vào xem trực tiếp.'}</div>
-    </div>
-    <div style="margin-top:14px;display:flex;gap:8px;justify-content:flex-end">
-      <button class="btn" onclick="closeModal()">Hủy</button>
-      <button class="btn btn-primary" onclick="_saveManningViewPassword()">💾 Lưu</button>
-    </div>
-  `);
-};
-window._saveManningViewPassword = function(){
-  if(!(typeof window.isAdmin==='function' && window.isAdmin())) return;
-  const val = (document.getElementById('_mngPwInput').value||'').trim();
-  DB.manningViewPassword = val;
-  saveData(['manningViewPassword']);
-  closeModal();
-  toast(val?'✅ Đã đặt mật khẩu xem Manning':'✅ Đã bỏ mật khẩu','success');
-  render();
-};
+// v179: mật khẩu xem Manning đặt theo từng tài khoản (trong phân quyền) — xem _submitManningPw
 window._submitManningPw = function(){
   const el = document.getElementById('_mngGatePw');
   const val = el ? (el.value||'') : '';
-  if(val === (DB.manningViewPassword||'')){
+  const pw = (window.currentUserData?.permissions||{}).manningPassword || '';
+  if(val === pw){
     window._manningUnlocked = true;
     render();
   } else {
@@ -42020,8 +42004,8 @@ function renderManning(main){
 
   // ═══ v178: NHÁNH VIEW-ONLY cho BỘ PHẬN — chỉ xem định biên (HC) BP được cấp quyền, KHÔNG xem lương ═══
   if(typeof window._manningRestricted==='function' && window._manningRestricted()){
-    // (a) Cổng mật khẩu — nếu admin đã đặt và user chưa mở khóa phiên này
-    const _pw = DB.manningViewPassword || '';
+    // (a) Cổng mật khẩu — theo tài khoản (admin đặt trong phân quyền), chưa mở khóa phiên này
+    const _pw = (window.currentUserData?.permissions||{}).manningPassword || '';
     if(_pw && !window._manningUnlocked){
       main.innerHTML = `
         <div class="topbar"><div class="topbar-left"><h1 class="page-title">Manning <em>& Budget</em></h1><div class="page-sub">Khu vực cần mật khẩu</div></div></div>
@@ -43128,7 +43112,6 @@ function renderManning(main){
         </button>
         `}
         <button class="btn btn-primary" onclick="openNewManningYear()" style="font-size:12px">✨ Mở năm mới</button>
-        <button class="btn" style="font-size:12px" onclick="_setManningViewPassword()" title="Đặt mật khẩu để bộ phận xem Manning">🔑 Mật khẩu xem${DB.manningViewPassword?' ✓':''}</button>
         <button class="btn" onclick="exportManningXLSX()">${ICONS.download} Xuất Excel</button>
         <button class="btn" onclick="exportManningPDF()">📄 Xuất PDF</button>
         <label class="btn" style="cursor:pointer">
