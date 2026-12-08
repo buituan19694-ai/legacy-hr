@@ -22969,12 +22969,14 @@ function renderTraining(main){
   for(let m = 1; m <= 12; m++){
     const inMonth = DB.courses.filter(c => courseInPeriod(c, 'month', m, trendYear));
     let maleAtt = 0, femaleAtt = 0, unknownAtt = 0;
-    inMonth.forEach(c => { const g = _courseGenderCount(c); maleAtt += g.male; femaleAtt += g.female; unknownAtt += g.unknown; });
+    let maleHrs = 0, femaleHrs = 0, unknownHrs = 0; // v177: giờ × người tách giới tính
+    inMonth.forEach(c => { const g = _courseGenderCount(c); const h = parseFloat(c.hours)||0; maleAtt += g.male; femaleAtt += g.female; unknownAtt += g.unknown; maleHrs += g.male*h; femaleHrs += g.female*h; unknownHrs += g.unknown*h; });
     monthlyTrend.push({
       month: m,
       courses: inMonth.length,
       attendees: inMonth.reduce((s,c)=>s+(c.attendees||0),0),
       maleAtt, femaleAtt, unknownAtt,
+      maleHrs, femaleHrs, unknownHrs,
       hours: inMonth.reduce((s,c)=>s+(c.hours||0),0),
       cost: inMonth.reduce((s,c)=>s+(c.cost||0),0),
     });
@@ -23133,13 +23135,19 @@ function renderTraining(main){
       <div class="card-head">
         <div>
           <div class="card-title">📈 Xu hướng <em>đào tạo 12 tháng</em></div>
-          <div class="card-sub">Năm ${trendYear} · Lượt tham gia tách theo giới tính (Nam · Nữ) · ${monthlyTrend.reduce((s,m)=>s+m.maleAtt+m.femaleAtt+m.unknownAtt,0)} lượt tổng</div>
+          <div class="card-sub">Năm ${trendYear} · ${getChartType('trendMetric','att')==='hours'?`Giờ × người tách theo giới tính (Nam · Nữ) · ${monthlyTrend.reduce((s,m)=>s+m.maleHrs+m.femaleHrs+m.unknownHrs,0).toLocaleString('vi-VN')} giờ tổng`:`Lượt tham gia tách theo giới tính (Nam · Nữ) · ${monthlyTrend.reduce((s,m)=>s+m.maleAtt+m.femaleAtt+m.unknownAtt,0)} lượt tổng`}</div>
         </div>
-        ${renderChartTypeSelector('trend', [
-          {v:'bar',     label:(_lang==="en"?"📊 Grouped bar":"📊 Cột nhóm")},
-          {v:'line',    label:(_lang==="en"?"📈 Line":"📈 Đường")},
-          {v:'stacked', label:'📊 Cột chồng'},
-        ], 'bar')}
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${renderChartTypeSelector('trendMetric', [
+            {v:'att',   label:(_lang==="en"?"👥 Attendees":"👥 Lượt học")},
+            {v:'hours', label:(_lang==="en"?"⏱ Hours":"⏱ Giờ học")},
+          ], 'att')}
+          ${renderChartTypeSelector('trend', [
+            {v:'bar',     label:(_lang==="en"?"📊 Grouped bar":"📊 Cột nhóm")},
+            {v:'line',    label:(_lang==="en"?"📈 Line":"📈 Đường")},
+            {v:'stacked', label:'📊 Cột chồng'},
+          ], 'bar')}
+        </div>
       </div>
       <div class="chart-wrap" style="height:260px"><canvas id="chartTrend"></canvas></div>
     </div>
@@ -23306,7 +23314,12 @@ function renderTraining(main){
       data: {
         labels: monthlyTrend.map(m => 'T'+m.month),
         datasets: (function(){
-          const hasUnknown = monthlyTrend.some(m => m.unknownAtt > 0);
+          // v177: chọn metric Lượt học (att) hay Giờ × người (hours)
+          const _metric = getChartType('trendMetric','att');
+          const _mKey = _metric==='hours'?'maleHrs':'maleAtt';
+          const _fKey = _metric==='hours'?'femaleHrs':'femaleAtt';
+          const _uKey = _metric==='hours'?'unknownHrs':'unknownAtt';
+          const hasUnknown = monthlyTrend.some(m => m[_uKey] > 0);
           const _mk = (label, key, solid, soft) => ({
             label, data: monthlyTrend.map(m => m[key]),
             backgroundColor: isLine ? soft : solid, borderColor: solid,
@@ -23316,10 +23329,10 @@ function renderTraining(main){
             yAxisID: 'y',
           });
           const ds = [
-            _mk((_lang==="en"?"Male":"Nam"), 'maleAtt', '#7eb6e8', 'rgba(126,182,232,0.15)'),
-            _mk((_lang==="en"?"Female":"Nữ"), 'femaleAtt', '#e897b4', 'rgba(232,151,180,0.15)'),
+            _mk((_lang==="en"?"Male":"Nam"), _mKey, '#7eb6e8', 'rgba(126,182,232,0.15)'),
+            _mk((_lang==="en"?"Female":"Nữ"), _fKey, '#e897b4', 'rgba(232,151,180,0.15)'),
           ];
-          if(hasUnknown) ds.push(_mk((_lang==="en"?"Unspecified":"Chưa rõ GT"), 'unknownAtt', '#9e9e9e', 'rgba(158,158,158,0.15)'));
+          if(hasUnknown) ds.push(_mk((_lang==="en"?"Unspecified":"Chưa rõ GT"), _uKey, '#9e9e9e', 'rgba(158,158,158,0.15)'));
           return ds;
         })()
       },
@@ -23331,7 +23344,7 @@ function renderTraining(main){
           x: {stacked: true, grid: {color: 'rgba(255,255,255,0.03)'}},
           y: {stacked: true, beginAtZero: true, ticks: {color: '#8b949e'}, grid: {color: 'rgba(255,255,255,0.04)'}},
         } : {
-          y: {position: 'left', beginAtZero: true, ticks: {color: '#8b949e'}, grid: {color: 'rgba(255,255,255,0.04)'}, title: {display: true, text: (_lang==="en"?"Attendees":"Lượt tham gia"), color: '#8b949e'}},
+          y: {position: 'left', beginAtZero: true, ticks: {color: '#8b949e'}, grid: {color: 'rgba(255,255,255,0.04)'}, title: {display: true, text: (getChartType('trendMetric','att')==='hours'?(_lang==="en"?"Person-hours":"Giờ × người"):(_lang==="en"?"Attendees":"Lượt tham gia")), color: '#8b949e'}},
           x: {grid: {color: 'rgba(255,255,255,0.03)'}}
         }
       }
@@ -40042,7 +40055,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v176'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v176'
+window.APP_BUILD = 'v177'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v177'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
