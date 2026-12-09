@@ -29309,7 +29309,10 @@ window._rosterPickerSelect = function(empId, yr, mo, d, code){
 function _rosterToggleLock(year, month){
   const key = year+'_'+month;
   if(DB.rosterLocks[key]){
-    delete DB.rosterLocks[key];
+    // v181 FIX: dùng tombstone null thay vì delete. Doc config ghi {merge:true} nên delete KHÔNG xóa được
+    // key trên cloud → snapshot/cold-load mang khóa cũ về → "mở khóa xong refresh lại thành khóa".
+    // Set null: merge:true ghi đè key = null trên cloud → mọi nơi đọc !!giá trị = false = đã mở khóa.
+    DB.rosterLocks[key] = null;
     toast('🔓 Đã mở khóa T'+month+'/'+year,'success');
   } else {
     DB.rosterLocks[key] = {lockedAt:new Date().toISOString(), lockedBy:window.currentUser?.email||'admin'};
@@ -40121,7 +40124,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v180'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v180'
+window.APP_BUILD = 'v181'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v181'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
