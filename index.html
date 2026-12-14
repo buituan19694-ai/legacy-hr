@@ -7474,6 +7474,56 @@ function renderDashboard(main){
         <div class="chart-wrap short"><canvas id="${x.id}"></canvas></div>
       </div>`).join('')}
     </div>`; })()}
+
+    <!-- ── v182: Địa chỉ thường trú sau sáp nhập — gom theo Tỉnh/Thành ── -->
+    ${(()=>{
+      const _stripProv = (addr)=>{
+        if(!addr) return '';
+        const parts = String(addr).split(',').map(s=>s.trim()).filter(Boolean);
+        if(!parts.length) return '';
+        let last = parts[parts.length-1];
+        last = last.replace(/^(tỉnh|thành phố|t\.p\.?|tp\.?)\s+/i,'').trim();
+        return last;
+      };
+      const cnt={}, disp={};
+      allWorking.forEach(e=>{
+        const prov = _stripProv((DB.customData[e.id]||{}).addressMerged||'');
+        const key = prov ? prov.toLowerCase() : '__none__';
+        cnt[key]=(cnt[key]||0)+1;
+        if(!disp[key]) disp[key] = prov || 'Chưa cập nhật';
+      });
+      const total = allWorking.length || 1;
+      const keys = Object.keys(cnt).sort((a,b)=> (a==='__none__'?1:0)-(b==='__none__'?1:0) || cnt[b]-cnt[a]);
+      const nProv = keys.filter(k=>k!=='__none__').length;
+      const maxC = Math.max(...keys.map(k=>cnt[k]),1);
+      const rows = keys.map(k=>{
+        const c=cnt[k], pct=Math.round(c/total*1000)/10, isNone=k==='__none__';
+        const barW=Math.round(c/maxC*100);
+        return `<tr style="border-bottom:1px solid var(--border)">
+          <td style="padding:8px 12px;font-size:13px;${isNone?'color:var(--ink-muted);font-style:italic':'font-weight:500'}">${escapeHtml(disp[k])}</td>
+          <td style="padding:8px 12px;width:45%"><div style="height:8px;background:var(--bg-elev);border-radius:4px;overflow:hidden"><div style="height:100%;width:${barW}%;background:${isNone?'var(--ink-muted)':'var(--accent)'};border-radius:4px"></div></div></td>
+          <td style="padding:8px 12px;text-align:right;font-family:'JetBrains Mono',monospace;font-weight:700">${c}</td>
+          <td style="padding:8px 12px;text-align:right;font-family:'JetBrains Mono',monospace;color:var(--ink-muted);font-size:12px">${pct}%</td>
+        </tr>`;
+      }).join('');
+      return `<div class="card" style="margin-top:16px">
+        <div class="card-head"><div>
+          <div class="card-title">📍 CBNV <em>theo Tỉnh/Thành (sau sáp nhập)</em></div>
+          <div class="card-sub">Địa chỉ thường trú sau sáp nhập · ${allWorking.length} CBNV đang làm · ${nProv} tỉnh/thành</div>
+        </div></div>
+        <div style="overflow-x:auto;max-height:440px;overflow-y:auto">
+          <table style="width:100%;border-collapse:collapse">
+            <thead><tr style="background:var(--bg-elev);border-bottom:2px solid var(--border-strong)">
+              <th style="padding:8px 12px;text-align:left;font-size:10px;font-weight:700;color:var(--ink-muted);position:sticky;top:0;background:var(--bg-elev)">TỈNH / THÀNH</th>
+              <th style="padding:8px 12px;text-align:left;font-size:10px;font-weight:700;color:var(--ink-muted);position:sticky;top:0;background:var(--bg-elev)">TỶ LỆ</th>
+              <th style="padding:8px 12px;text-align:right;font-size:10px;font-weight:700;color:var(--ink-muted);position:sticky;top:0;background:var(--bg-elev)">SỐ NGƯỜI</th>
+              <th style="padding:8px 12px;text-align:right;font-size:10px;font-weight:700;color:var(--ink-muted);position:sticky;top:0;background:var(--bg-elev)">%</th>
+            </tr></thead>
+            <tbody>${rows}</tbody>
+          </table>
+        </div>
+      </div>`;
+    })()}
   `;
 
   window._dashFilteredPool = filteredPool;
@@ -40124,7 +40174,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v181'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v181'
+window.APP_BUILD = 'v182'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v182'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
