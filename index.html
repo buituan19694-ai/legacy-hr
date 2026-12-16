@@ -1168,7 +1168,7 @@ const FS_DOC_MAP = {
   config:     ['customFields','rewardTypes','perfReviewTypes','promoTypes','company',
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
-               'contractTemplates','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
+               'contractTemplates','contractDocxTemplate','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
                'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
@@ -14321,6 +14321,40 @@ function _loadDocxLibs(){
     .then(()=>load('https://cdnjs.cloudflare.com/ajax/libs/docxtemplater/3.50.0/docxtemplater.js'));
   return _docxLibsPromise;
 }
+// v185: thư viện render .docx -> HTML để IN / lưu PDF
+let _previewLibsPromise = null;
+function _loadPreviewLibs(){
+  if(window.docx && window.docx.renderAsync) return Promise.resolve();
+  if(_previewLibsPromise) return _previewLibsPromise;
+  const load = (src)=> new Promise((res,rej)=>{ const s=document.createElement('script'); s.src=src; s.onload=res; s.onerror=()=>rej(new Error('Không tải được thư viện: '+src)); document.head.appendChild(s); });
+  _previewLibsPromise = load('https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js')
+    .then(()=>load('https://cdn.jsdelivr.net/npm/docx-preview@0.3.5/dist/docx-preview.min.js'));
+  return _previewLibsPromise;
+}
+// Template đang dùng: mẫu admin upload (DB.contractDocxTemplate) nếu có, không thì mẫu mặc định nhúng sẵn
+function _mmGetTemplateB64(){ return (DB.contractDocxTemplate && DB.contractDocxTemplate.length>100) ? DB.contractDocxTemplate : CONTRACT_DOCX_B64; }
+// Admin upload mẫu HĐ .docx của riêng mình (tự đặt {token} ở bất cứ chỗ nào)
+window._mmUploadTemplate = function(input){
+  const f = input.files && input.files[0]; if(!f) return;
+  if(!/\.docx$/i.test(f.name)){ toast('Vui lòng chọn file .docx','warning'); return; }
+  const reader = new FileReader();
+  reader.onload = ()=>{
+    const b64 = String(reader.result).split(',')[1] || '';
+    if(!b64){ toast('Không đọc được file','error'); return; }
+    DB.contractDocxTemplate = b64;
+    try{ saveData(['contractDocxTemplate']); }catch(_){}
+    toast('✅ Đã lưu mẫu HĐ của bạn làm mẫu mặc định','success');
+    if(window._mmState) openModalWide(_renderMMModal());
+  };
+  reader.readAsDataURL(f);
+};
+window._mmResetTemplate = function(){
+  if(!confirm('Khôi phục về mẫu HĐLĐ mặc định (bỏ mẫu bạn đã upload)?')) return;
+  delete DB.contractDocxTemplate;
+  try{ saveData(['contractDocxTemplate']); }catch(_){}
+  toast('✅ Đã khôi phục mẫu mặc định','success');
+  if(window._mmState) openModalWide(_renderMMModal());
+};
 function _noAccent(s){ return (s||'').toString().normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/đ/g,'d').replace(/Đ/g,'D'); }
 function _mmDate(val){ if(!val) return null; let d; const v=String(val); if(/^\d{4}-\d{2}-\d{2}/.test(v)) d=new Date(v.slice(0,10)+'T00:00:00'); else if(/^\d{2}\/\d{2}\/\d{4}/.test(v)){ const p=v.slice(0,10).split('/'); d=new Date(p[2]+'-'+p[1]+'-'+p[0]+'T00:00:00'); } else d=new Date(v); return isNaN(d)?null:d; }
 function _mmDMY(val){ const d=_mmDate(val); if(!d) return ''; return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear(); }
@@ -14362,6 +14396,7 @@ function generateContract(contractId){
   else if(c.type==='term24') suggestedType='indefinite';
   else if(c.type==='indefinite') suggestedType='indefinite';
   const startDefault = c.endDate ? new Date(new Date(c.endDate).getTime()+86400000).toISOString().slice(0,10) : new Date().toISOString().slice(0,10);
+  window._mmCustomRows = [];
   window._mmState = {
     contractId, empId: emp.id, type: suggestedType,
     namHD: new Date(startDefault+'T00:00:00').getFullYear(),
@@ -14423,13 +14458,34 @@ function _renderMMModal(){
         ${fld('Mức lương theo chức danh (VNĐ)','mm_luongCB', (cd.baseSalary||'')?_mmMoney(cd.baseSalary):'')}
         ${fld('Khoản bổ sung khác (VNĐ)','mm_luongBoSung', (cd.bonusSalary||'')?_mmMoney(cd.bonusSalary):'')}
       </div>
+      <div style="font-size:11px;font-weight:700;color:var(--accent);margin:14px 0 6px;letter-spacing:.04em">④ TÙY BIẾN / MẪU HĐ ${(DB.contractDocxTemplate&&DB.contractDocxTemplate.length>100)?'<span style="color:var(--success);font-weight:600">· đang dùng mẫu của bạn</span>':'<span style="color:var(--ink-muted);font-weight:400">· đang dùng mẫu mặc định</span>'}</div>
+      <div style="padding:10px 12px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--ink-dim)">
+        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
+          <label class="btn" style="cursor:pointer;font-size:12px">📤 Upload mẫu HĐ (.docx) của tôi<input type="file" accept=".docx" style="display:none" onchange="_mmUploadTemplate(this)"></label>
+          ${(DB.contractDocxTemplate&&DB.contractDocxTemplate.length>100)?`<button class="btn" style="font-size:12px" onclick="_mmResetTemplate()">↩️ Dùng lại mẫu mặc định</button>`:''}
+        </div>
+        <div style="font-size:11.5px;line-height:1.7">Bạn có thể tải mẫu HĐ Word của riêng mình lên, đặt <b>{tên_trường}</b> ở <b>bất cứ vị trí nào</b> muốn điền dữ liệu. Các token dùng được:</div>
+        <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">
+          ${['maNV','hoTen','hoTenEn','ngaySinh','gioiTinh','soDienThoai','email','quocTich','danToc','tonGiao','tinhTrangHonNhan','soCCCD','ngayCapCCCD','noiCapCCCD','noiCapCCCDEn','soBHXH','maSoThue','diaChi','diaChiEn','diaChiGoc','boPhan','chucDanh','chucDanhVn','chucDanhEn','capNhanSu','congThang','noiLamViec','loaiHD','loaiHDEn','ngayBatDauFull','ngayKetThucFull','ngayKyFull','luongCB','luongBoSung','luongTong','hocVan','noiDaoTao','chuyenNganh','taiKhoanBIDV','chiNhanhBIDV','taiKhoanVCB','chiNhanhVCB'].map(t=>`<code style="font-size:10.5px;background:var(--bg-card);border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:var(--accent)">{${t}}</code>`).join('')}
+        </div>
+        <div style="margin-top:10px;font-size:11.5px">➕ Thêm token tùy ý (điền vào mẫu của bạn):</div>
+        <div id="mm_customRows" style="margin-top:6px">
+          ${(window._mmCustomRows||[]).map((r,i)=>`<div style="display:flex;gap:6px;margin-bottom:6px">
+            <input id="mm_ck_${i}" value="${escapeHtml(r.k||'')}" placeholder="tên token (vd: ghiChu)" style="flex:1;padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:12px">
+            <input id="mm_cv_${i}" value="${escapeHtml(r.v||'')}" placeholder="giá trị điền vào" style="flex:2;padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:12px">
+            <button class="btn" onclick="_mmDelCustomRow(${i})" style="padding:4px 10px" title="Xóa">✕</button>
+          </div>`).join('')}
+        </div>
+        <button class="btn" style="font-size:12px;margin-top:4px" onclick="_mmAddCustomRow()">＋ Thêm trường</button>
+      </div>
       <div style="margin-top:10px;padding:9px 12px;background:rgba(125,211,192,.08);border-left:3px solid var(--success);border-radius:4px;font-size:12px;color:var(--ink-dim)">
-        💡 File xuất ra là <b>.docx</b> giữ nguyên định dạng mẫu HĐLĐ song ngữ, mở sửa tiếp bằng Word được.
+        💡 Bấm <b>In / Lưu PDF</b> để in thẳng hoặc lưu PDF. Hoặc tải <b>.docx</b> nếu muốn sửa tiếp bằng Word.
       </div>
     </div>
     <div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
       <button class="btn" onclick="closeModal()">Hủy</button>
-      <button class="btn btn-primary" id="mm_genBtn" onclick="_doGenerateDocx()">⬇️ Tải Hợp đồng (.docx)</button>
+      <button class="btn" id="mm_genBtn" onclick="_doGenerateDocx()">⬇️ Tải .docx</button>
+      <button class="btn btn-primary" id="mm_printBtn" onclick="_doPrintPDF()">🖨️ In / Lưu PDF</button>
     </div>
   `;
 }
@@ -14439,50 +14495,100 @@ function _mmOnType(type){
   const end=_mmCalcEnd(type, bd?bd.value:s.ngayBatDau);
   const el=document.getElementById('mm_ngayKetThuc'); if(el) el.value = end?end.slice(0,10):'';
 }
-function _doGenerateDocx(){
+// v185: dựng TOÀN BỘ dữ liệu token (các field trong form + mọi field hồ sơ) để template tùy chỉnh đều điền được
+function _mmBuildData(){
+  try{ _mmSyncCustomRows(); }catch(_){}
   const g = id => { const el=document.getElementById(id); return el?el.value:''; };
-  const type = g('mm_type');
+  const emp = empById(window._mmState.empId)||{};
+  const cd = DB.customData[emp.id]||{};
+  const dept = (DB.departments||[]).find(d=>d.id===emp.deptId);
+  const type = g('mm_type')||window._mmState.type;
   const labels = _mmTypeLabels(type);
   const ngayKy = g('mm_ngayKy'), ngayBatDau=g('mm_ngayBatDau'), ngayKetThuc=g('mm_ngayKetThuc');
   const kd=_mmDate(ngayKy)||new Date(), bd=_mmDate(ngayBatDau)||new Date(), ed=_mmDate(ngayKetThuc);
+  const base = parseFloat(String(g('mm_luongCB')).replace(/[^\d.-]/g,''))||0;
+  const bonus= parseFloat(String(g('mm_luongBoSung')).replace(/[^\d.-]/g,''))||0;
   const data = {
-    maNV: g('mm_maNV')|| (empById(window._mmState.empId)||{}).code || '',
+    // ── các trường trong form ──
+    maNV: emp.code||'',
     namHD: g('mm_namHD')|| kd.getFullYear(),
-    ngayKy: String(kd.getDate()).padStart(2,'0'), thangKy: String(kd.getMonth()+1).padStart(2,'0'), namKy: String(kd.getFullYear()),
-    ngayKyFull: _mmDMY(ngayKy),
-    hoTen: g('mm_hoTen'), hoTenEn: g('mm_hoTenEn'),
-    ngaySinh: g('mm_ngaySinh'),
+    ngayKy: String(kd.getDate()).padStart(2,'0'), thangKy: String(kd.getMonth()+1).padStart(2,'0'), namKy: String(kd.getFullYear()), ngayKyFull: _mmDMY(ngayKy),
+    hoTen: g('mm_hoTen'), hoTenEn: g('mm_hoTenEn'), ngaySinh: g('mm_ngaySinh'),
     diaChi: g('mm_diaChi'), diaChiEn: g('mm_diaChiEn'),
-    soCCCD: g('mm_soCCCD'), ngayCapCCCD: g('mm_ngayCapCCCD'),
-    noiCapCCCD: g('mm_noiCapCCCD'), noiCapCCCDEn: g('mm_noiCapCCCDEn'),
+    soCCCD: g('mm_soCCCD'), ngayCapCCCD: g('mm_ngayCapCCCD'), noiCapCCCD: g('mm_noiCapCCCD'), noiCapCCCDEn: g('mm_noiCapCCCDEn'),
     loaiHD: labels.vn, loaiHDEn: labels.en,
-    ngayBD: String(bd.getDate()).padStart(2,'0'), thangBD: String(bd.getMonth()+1).padStart(2,'0'), namBD: String(bd.getFullYear()), namBDsuf: String(bd.getFullYear()).slice(1),
-    ngayBatDauFull: _mmDMY(ngayBatDau),
-    ngayKT: ed?String(ed.getDate()).padStart(2,'0'):'....', thangKT: ed?String(ed.getMonth()+1).padStart(2,'0'):'....', namKT: ed?String(ed.getFullYear()):'....',
-    ngayKetThucFull: ed?_mmDMY(ngayKetThuc):'(không xác định thời hạn)',
+    ngayBD: String(bd.getDate()).padStart(2,'0'), thangBD: String(bd.getMonth()+1).padStart(2,'0'), namBD: String(bd.getFullYear()), namBDsuf: String(bd.getFullYear()).slice(1), ngayBatDauFull: _mmDMY(ngayBatDau),
+    ngayKT: ed?String(ed.getDate()).padStart(2,'0'):'....', thangKT: ed?String(ed.getMonth()+1).padStart(2,'0'):'....', namKT: ed?String(ed.getFullYear()):'....', ngayKetThucFull: ed?_mmDMY(ngayKetThuc):'(không xác định thời hạn)',
     noiLamViec: g('mm_noiLamViec'),
     chucDanhEn: g('mm_chucDanhEn'), chucDanhVn: g('mm_chucDanhVn'),
     capNhanSu: g('mm_capNhanSu'), congThang: g('mm_congThang'),
-    luongCB: _mmMoney(g('mm_luongCB')), luongBoSung: _mmMoney(g('mm_luongBoSung')),
+    luongCB: _mmMoney(base), luongBoSung: _mmMoney(bonus), luongTong: _mmMoney(base+bonus),
+    // ── token mở rộng từ hồ sơ (dùng cho mẫu tùy chỉnh) ──
+    gioiTinh: emp.gender==='male'?'Nam':emp.gender==='female'?'Nữ':'', soDienThoai: emp.phone||cd.phone||'', email: emp.email||cd.email||'',
+    quocTich: cd.nationality||'Việt Nam', danToc: cd.ethnic||'', tonGiao: cd.religion||'',
+    boPhan: dept?dept.name:'', chucDanh: emp.role||cd.position||'',
+    soBHXH: cd.bhxh||'', maSoThue: cd.taxCode||'',
+    hocVan: cd.education||'', noiDaoTao: cd.school||'', chuyenNganh: cd.major||'',
+    diaChiGoc: cd.address||'', diaChiGocEn: cd.addressEn||'',
+    taiKhoanBIDV: cd.accountBidv||'', chiNhanhBIDV: cd.bidvBranch||'', taiKhoanVCB: cd.accountVcb||'', chiNhanhVCB: cd.vcbBranch||'',
+    tinhTrangHonNhan: cd.maritalStatus||'',
+    tenCongTy: 'CÔNG TY CỔ PHẦN PHÁT TRIỂN TÙNG LÂM', tenCongTyEn: 'TUNG LAM DEVELOPMENT, JSC',
+    ngayHienTai: _mmDMY(new Date().toISOString().slice(0,10)),
   };
-  const emp = empById(window._mmState.empId)||{};
-  const btn=document.getElementById('mm_genBtn'); if(btn){ btn.disabled=true; btn.textContent='⏳ Đang tạo...'; }
+  // thêm mọi customData còn lại dưới dạng token cf_<key> để template tùy chỉnh dùng được tất cả
+  try{ Object.keys(cd||{}).forEach(k=>{ if(typeof cd[k]==='string'||typeof cd[k]==='number'){ if(data['cf_'+k]===undefined) data['cf_'+k]=String(cd[k]); } }); }catch(_){}
+  // gộp các trường tùy biến admin tự thêm (token=giá trị)
+  try{ (window._mmCustomRows||[]).forEach(r=>{ if(r.k && r.k.trim()) data[r.k.trim()] = r.v==null?'':String(r.v); }); }catch(_){}
+  return data;
+}
+function _mmFillTemplate(data){
+  const zip = new window.PizZip(_mmGetTemplateB64(), {base64:true});
+  const doc = new window.docxtemplater(zip, {paragraphLoop:true, linebreaks:true, nullGetter:()=>'' });
+  doc.render(data);
+  return doc.getZip().generate({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+}
+// IN / LƯU PDF (chính) — render .docx -> HTML rồi mở hộp thoại in
+function _doPrintPDF(){
+  const data=_mmBuildData(); const emp=empById(window._mmState.empId)||{};
+  const btn=document.getElementById('mm_printBtn'); const reset=()=>{ if(btn){btn.disabled=false;btn.innerHTML='🖨️ In / Lưu PDF';} };
+  if(btn){ btn.disabled=true; btn.textContent='⏳ Đang tạo...'; }
+  _loadDocxLibs().then(()=>_loadPreviewLibs()).then(()=>{
+    let blob; try{ blob=_mmFillTemplate(data); }catch(e){ throw new Error('Mẫu HĐ có lỗi token: '+(e.properties?JSON.stringify(e.properties.errors?e.properties.errors.map(x=>x.properties&&x.properties.explanation):e.properties):e.message)); }
+    const holder=document.createElement('div'); holder.style.cssText='position:fixed;left:-99999px;top:0';
+    const styleHolder=document.createElement('div');
+    document.body.appendChild(holder); document.body.appendChild(styleHolder);
+    return window.docx.renderAsync(blob, holder, styleHolder, {inWrapper:true, ignoreLastRenderedPageBreak:true, breakPages:true}).then(()=>{
+      const win=window.open('','_blank');
+      if(!win){ toast('Trình duyệt chặn cửa sổ in — cho phép popup rồi thử lại','warning'); holder.remove(); styleHolder.remove(); reset(); return; }
+      const printCss='<style>@page{margin:1.2cm} body{background:#fff;margin:0} .docx-wrapper{background:#fff!important;padding:0!important;box-shadow:none!important} .docx-wrapper>section.docx{box-shadow:none!important;margin:0 auto!important} @media print{.docx-wrapper>section.docx{margin:0!important}}</style>';
+      win.document.open();
+      win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(emp.name||'')+'</title>'+styleHolder.innerHTML+printCss+'</head><body>'+holder.innerHTML+'</body></html>');
+      win.document.close();
+      holder.remove(); styleHolder.remove();
+      setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 700);
+      reset();
+      toast('✅ Mở bản in — chọn "Lưu dạng PDF" hoặc máy in','success');
+    });
+  }).catch(err=>{ console.error('[print] lỗi:', err); toast('❌ Lỗi tạo bản in: '+(err.message||err),'error'); reset(); });
+}
+// Tải .docx (phụ) — để sửa thêm bằng Word
+function _doGenerateDocx(){
+  const data=_mmBuildData(); const emp = empById(window._mmState.empId)||{};
+  const btn=document.getElementById('mm_genBtn'); if(btn){ btn.disabled=true; btn.textContent='⏳...'; }
   _loadDocxLibs().then(()=>{
-    const zip = new window.PizZip(CONTRACT_DOCX_B64, {base64:true});
-    const doc = new window.docxtemplater(zip, {paragraphLoop:true, linebreaks:true, nullGetter:()=>'' });
-    doc.render(data);
-    const blob = doc.getZip().generate({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
+    let blob; try{ blob=_mmFillTemplate(data); }catch(e){ throw new Error('Mẫu HĐ có lỗi token'); }
     const fname = 'HDLD_'+_noAccent(emp.name||'').replace(/\s+/g,'_')+'_'+(emp.code||'')+'.docx';
     const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=fname; document.body.appendChild(a); a.click();
     setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); }, 1500);
-    if(btn){ btn.disabled=false; btn.textContent='⬇️ Tải Hợp đồng (.docx)'; }
-    toast('✅ Đã tạo hợp đồng: '+fname,'success');
-  }).catch(err=>{
-    console.error('[mail-merge] lỗi:', err);
-    if(btn){ btn.disabled=false; btn.textContent='⬇️ Tải Hợp đồng (.docx)'; }
-    toast('❌ Lỗi tạo HĐ: '+(err.message||err),'error');
-  });
+    if(btn){ btn.disabled=false; btn.textContent='⬇️ Tải .docx'; }
+    toast('✅ Đã tải: '+fname,'success');
+  }).catch(err=>{ console.error('[mail-merge] lỗi:', err); if(btn){ btn.disabled=false; btn.textContent='⬇️ Tải .docx'; } toast('❌ Lỗi: '+(err.message||err),'error'); });
 }
+// Trường tùy biến (admin tự thêm token=giá trị)
+window._mmCustomRows = window._mmCustomRows || [];
+window._mmAddCustomRow = function(){ window._mmCustomRows.push({k:'',v:''}); _mmSyncCustomRows(); openModalWide(_renderMMModal()); };
+window._mmDelCustomRow = function(i){ window._mmCustomRows.splice(i,1); _mmSyncCustomRows(); openModalWide(_renderMMModal()); };
+function _mmSyncCustomRows(){ (window._mmCustomRows||[]).forEach((r,i)=>{ const ek=document.getElementById('mm_ck_'+i), ev=document.getElementById('mm_cv_'+i); if(ek) r.k=ek.value; if(ev) r.v=ev.value; }); }
 
 
 function renderGenerateContractModal(){
@@ -40323,7 +40429,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v184'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v184'
+window.APP_BUILD = 'v185'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v185'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
