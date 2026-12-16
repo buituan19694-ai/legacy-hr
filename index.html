@@ -14573,17 +14573,17 @@ function _doPrintPDF(doPrint){
       if(!win){ toast('Trình duyệt chặn cửa sổ — cho phép popup rồi thử lại','warning'); reset(); return; }
       // Khổ A4, lề: trên .85" / phải .5" / dưới .7" / trái .95" (lề trái rộng hơn). Áp cho MỌI trang qua @page.
       const pageCss='<style>'
-        +'@page{size:A4;margin:0.9in 0.9in 0.7in 1in}' // trên / phải / dưới / trái (lề 2 bên rộng rãi hơn)
+        +'@page{size:A4;margin:0.9in 0in 0.7in 0.25in}' // trên / phải 0 / dưới / trái 0.25" (theo yêu cầu)
         +'html,body{margin:0;padding:0;background:#fff}'
         +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
         +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
         +'section.docx{width:auto!important;min-height:0!important;max-height:none!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
         +'section.docx>article{margin:0!important;display:block!important}'
-        // letterhead là bảng float rộng hơn trang -> ép vừa khổ, bỏ float để không chồng/không cắt
-        +'article>table{width:100%!important;table-layout:fixed!important;float:none!important;margin:0 auto 6pt!important}'
+        // letterhead (bảng float rộng) -> bỏ float, để bề ngang tự nhiên và CĂN GIỮA trang
+        +'article>table{width:auto!important;table-layout:auto!important;float:none!important;margin:0 auto 6pt!important;max-width:100%!important}'
         +'article>table td{word-wrap:break-word;overflow-wrap:break-word}'
         // Màn hình xem trước cũng hiển thị đúng lề như khi in
-        +'@media screen{body{background:#e9e9e9;padding:16px 0}.docx-wrapper{max-width:210mm;margin:0 auto!important;padding:0.9in 0.9in 0.7in 1in!important;box-sizing:border-box;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
+        +'@media screen{body{background:#e9e9e9;padding:16px 0}.docx-wrapper{max-width:210mm;margin:0 auto!important;padding:0.9in 0in 0.7in 0.25in!important;box-sizing:border-box;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
         +'</style>';
       win.document.open();
       win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(emp.name||'')+'</title>'+stylesCss+pageCss+'</head><body>'+contentHtml+'</body></html>');
@@ -40453,7 +40453,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v193'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v193'
+window.APP_BUILD = 'v194'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v194'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
