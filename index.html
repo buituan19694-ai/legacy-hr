@@ -1168,7 +1168,7 @@ const FS_DOC_MAP = {
   config:     ['customFields','rewardTypes','perfReviewTypes','promoTypes','company',
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
-               'contractTemplates','contractDocxTemplate','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
+               'contractTemplates','contractDocxTemplate','contractMargins','contractHtmlTemplate','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
                'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
@@ -14357,6 +14357,96 @@ function _loadPreviewLibs(){
 }
 // Template đang dùng: mẫu admin upload (DB.contractDocxTemplate) nếu có, không thì mẫu mặc định nhúng sẵn
 function _mmGetTemplateB64(){ return (DB.contractDocxTemplate && DB.contractDocxTemplate.length>100) ? DB.contractDocxTemplate : CONTRACT_DOCX_B64; }
+// ==== Cài đặt lề hợp đồng (chung cho mọi HĐ) — đơn vị inch ====
+const _MM_MARGIN_DEFAULT = { top:0.9, right:0.5, bottom:0.7, left:0.9 };
+function _mmMargins(){
+  const m = DB.contractMargins || {};
+  const g = (k)=>{ const v=parseFloat(m[k]); return (isFinite(v)&&v>=0&&v<=3)?v:_MM_MARGIN_DEFAULT[k]; };
+  return { top:g('top'), right:g('right'), bottom:g('bottom'), left:g('left') };
+}
+window._mmSaveMargins = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được chỉnh lề HĐ','warning'); return; }
+  const get=(id)=>{ const v=parseFloat((document.getElementById(id)||{}).value); return isFinite(v)?Math.max(0,Math.min(3,v)):null; };
+  const m={ top:get('mm_mgTop'), right:get('mm_mgRight'), bottom:get('mm_mgBottom'), left:get('mm_mgLeft') };
+  Object.keys(m).forEach(k=>{ if(m[k]==null) m[k]=_MM_MARGIN_DEFAULT[k]; });
+  DB.contractMargins = m;
+  try{ saveData(['contractMargins']); }catch(_){}
+  toast('✅ Đã lưu lề HĐ (áp dụng cho mọi hợp đồng)','success');
+};
+window._mmResetMargins = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
+  DB.contractMargins = Object.assign({}, _MM_MARGIN_DEFAULT);
+  try{ saveData(['contractMargins']); }catch(_){}
+  const s=document.getElementById('mmContractSettingsBox'); if(s){ const m=_mmMargins(); ['top','right','bottom','left'].forEach(k=>{ const el=document.getElementById('mm_mg'+k.charAt(0).toUpperCase()+k.slice(1)); if(el) el.value=m[k]; }); }
+  toast('↩️ Đã khôi phục lề mặc định','success');
+};
+// ==== SỬA NỘI DUNG HỢP ĐỒNG CHUNG ====
+// Dùng "dấu giữ chỗ" ⟦key⟧ cho mọi token để sau khi sửa nội dung, dữ liệu nhân viên vẫn tự điền được.
+function _mmSentinelData(){ const d=_mmBuildData(); const o={}; Object.keys(d).forEach(k=>o[k]='⟦'+k+'⟧'); return o; }
+function _mmApplyTokens(html, data){
+  let h=html; Object.keys(data).forEach(k=>{ h=h.split('⟦'+k+'⟧').join(escapeHtml(String(data[k]==null?'':data[k]))); });
+  return h.replace(/⟦[^⟧]*⟧/g,''); // xoá dấu giữ chỗ còn sót
+}
+window._mmEditContent = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được sửa nội dung HĐ','warning'); return; }
+  const open = (html, css)=>{
+    const _mg=_mmMargins(); const _mgStr=_mg.top+'in '+_mg.right+'in '+_mg.bottom+'in '+_mg.left+'in';
+    const editCss='<style>'
+      +'html,body{margin:0;padding:0;background:#fff}'
+      +'body{box-sizing:border-box;padding:'+_mgStr+'}'
+      +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
+      +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
+      +'section.docx{width:auto!important;min-height:0!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
+      +'section.docx>article{margin:0!important;display:block!important}'
+      +'article>table{width:auto!important;table-layout:auto!important;float:none!important;margin:0 auto 6pt!important;max-width:100%!important}'
+      +'[contenteditable]:focus{outline:none}'
+      +'</style>';
+    const srcdoc = '<!doctype html><html><head><meta charset="utf-8">'+css+editCss+'</head><body contenteditable="true">'+html+'</body></html>';
+    const modal = `
+      <div class="modal-head"><div class="modal-title">✏️ Sửa nội dung hợp đồng chung</div>
+      <div class="modal-sub">Sửa chữ trực tiếp. Giữ nguyên các ô màu <b style="background:#fff3b0;padding:0 3px">⟦tên_trường⟧</b> — đó là chỗ tự điền dữ liệu nhân viên. Lưu xong, MỌI hợp đồng dùng nội dung này.</div></div>
+      <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#fff">
+        <iframe id="mmEditFrame" style="width:100%;height:60vh;border:0;background:#fff"></iframe>
+      </div>
+      <div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
+        <button class="btn" onclick="_renderMMBack()">← Quay lại</button>
+        <button class="btn" onclick="_mmResetContent()">↩️ Dùng lại mẫu gốc</button>
+        <button class="btn btn-primary" onclick="_mmSaveContent()">💾 Lưu nội dung cho mọi HĐ</button>
+      </div>`;
+    openModalWide(modal);
+    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body) d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); }catch(_){}}; f.onload=hi; } }, 30);
+  };
+  // Nếu đã có mẫu đã sửa -> mở lại để sửa tiếp; chưa có -> dựng từ mẫu gốc với dấu giữ chỗ
+  if(DB.contractHtmlTemplate && DB.contractHtmlTemplate.html){ open(DB.contractHtmlTemplate.html, DB.contractHtmlTemplate.css||''); return; }
+  toast('Đang mở mẫu để sửa...','info');
+  _loadDocxLibs().then(()=>_loadPreviewLibs()).then(()=>{
+    const blob=_mmFillTemplate(_mmSentinelData());
+    const holder=document.createElement('div'); holder.style.cssText='position:fixed;left:-99999px;top:0';
+    const styleHolder=document.createElement('div'); document.body.appendChild(holder); document.body.appendChild(styleHolder);
+    return window.docx.renderAsync(blob, holder, styleHolder, {inWrapper:true, ignoreLastRenderedPageBreak:true, breakPages:false, renderFooters:false, renderHeaders:false}).then(()=>{
+      const html=holder.innerHTML, css=styleHolder.innerHTML; holder.remove(); styleHolder.remove(); open(html, css);
+    });
+  }).catch(err=>{ console.error('[edit] lỗi:', err); toast('❌ Lỗi mở trình sửa: '+(err.message||err),'error'); });
+};
+window._mmSaveContent = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
+  const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument){ toast('Không đọc được nội dung','error'); return; }
+  let html=f.contentDocument.body.innerHTML;
+  html=html.replace(/<span style="background:#fff3b0">(⟦[^⟧]*⟧)<\/span>/g,'$1'); // gỡ highlight, giữ dấu giữ chỗ
+  DB.contractHtmlTemplate = { html: html, css: window._mmEditCss||'' };
+  try{ saveData(['contractHtmlTemplate']); }catch(_){}
+  toast('✅ Đã lưu nội dung HĐ (áp dụng cho mọi hợp đồng)','success');
+  _renderMMBack();
+};
+window._mmResetContent = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
+  if(!confirm('Xoá nội dung đã sửa và dùng lại mẫu HĐ gốc?')) return;
+  delete DB.contractHtmlTemplate;
+  try{ saveData(['contractHtmlTemplate']); }catch(_){}
+  toast('↩️ Đã dùng lại mẫu gốc','success');
+  _renderMMBack();
+};
+function _renderMMBack(){ try{ openModalWide(_renderMMModal()); }catch(_){ closeModal(); } }
 // Admin upload mẫu HĐ .docx của riêng mình (tự đặt {token} ở bất cứ chỗ nào)
 window._mmUploadTemplate = function(input){
   const f = input.files && input.files[0]; if(!f) return;
@@ -14482,6 +14572,30 @@ function _renderMMModal(){
         ${fld('Mức lương theo chức danh (VNĐ)','mm_luongCB', (cd.baseSalary||'')?_mmMoney(cd.baseSalary):'')}
         ${fld('Khoản bổ sung khác (VNĐ)','mm_luongBoSung', (cd.bonusSalary||'')?_mmMoney(cd.bonusSalary):'')}
       </div>
+      ${(typeof window.isAdmin==='function' && window.isAdmin()) ? (()=>{ const mg=_mmMargins(); const edited=!!(DB.contractHtmlTemplate&&DB.contractHtmlTemplate.html); return `
+      <details id="mmContractSettingsBox" style="margin-top:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elev)">
+        <summary style="cursor:pointer;padding:9px 12px;font-size:12px;font-weight:700;color:var(--accent);letter-spacing:.03em">⚙️ Chỉnh sửa hợp đồng chung (nội dung + lề — áp dụng cho MỌI hợp đồng)</summary>
+        <div style="padding:4px 12px 12px">
+          <div style="margin-bottom:12px">
+            <div style="font-size:11.5px;color:var(--ink-dim);margin-bottom:6px">📝 <b>Nội dung hợp đồng:</b> ${edited?'<span style="color:var(--success);font-weight:600">đang dùng bản đã sửa</span>':'<span style="color:var(--ink-muted)">đang dùng mẫu gốc</span>'}</div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap">
+              <button class="btn btn-primary" style="font-size:12px" onclick="_mmEditContent()">✏️ Sửa nội dung hợp đồng</button>
+              ${edited?`<button class="btn" style="font-size:12px" onclick="_mmResetContent()">↩️ Dùng lại mẫu gốc</button>`:''}
+            </div>
+          </div>
+          <div style="font-size:11.5px;color:var(--ink-dim);margin-bottom:8px;border-top:1px dashed var(--border);padding-top:10px">📐 <b>Lề trang</b> (đơn vị inch). Lưu xong, tất cả hợp đồng in theo lề này.</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr;gap:8px">
+            ${fld('Lề trên','mm_mgTop', mg.top,'number')}
+            ${fld('Lề dưới','mm_mgBottom', mg.bottom,'number')}
+            ${fld('Lề trái','mm_mgLeft', mg.left,'number')}
+            ${fld('Lề phải','mm_mgRight', mg.right,'number')}
+          </div>
+          <div style="display:flex;gap:8px;margin-top:10px">
+            <button class="btn btn-primary" style="font-size:12px" onclick="_mmSaveMargins()">💾 Lưu lề cho mọi HĐ</button>
+            <button class="btn" style="font-size:12px" onclick="_mmResetMargins()">↩️ Mặc định</button>
+          </div>
+        </div>
+      </details>` })() : ''}
       <div style="margin-top:10px;padding:9px 12px;background:rgba(125,211,192,.08);border-left:3px solid var(--success);border-radius:4px;font-size:12px;color:var(--ink-dim)">
         💡 <b>Xem trước HĐ</b> để kiểm tra nội dung · <b>PDF</b> để in thẳng hoặc lưu file PDF. Hợp đồng theo đúng mẫu HĐLĐ song ngữ của bạn.
       </div>
@@ -14553,6 +14667,29 @@ function _mmFillTemplate(data){
 }
 // IN / LƯU PDF (chính) — render .docx -> HTML rồi mở hộp thoại in
 // Mở bản HĐ đã điền trong tab mới. doPrint=true: tự mở hộp thoại in/PDF; false: chỉ xem trước.
+// Mở cửa sổ in với nội dung HTML + CSS đã có (dùng chung cho cả 2 nhánh: mẫu gốc & mẫu đã sửa)
+function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
+  const win=window.open('','_blank');
+  if(!win){ toast('Trình duyệt chặn cửa sổ — cho phép popup rồi thử lại','warning'); if(reset)reset(); return; }
+  const _mg=_mmMargins(); const _mgStr=_mg.top+'in '+_mg.right+'in '+_mg.bottom+'in '+_mg.left+'in'; // trên phải dưới trái
+  const pageCss='<style>'
+    +'@page{size:A4;margin:'+_mgStr+'}' // lề do admin cài trong "Chỉnh sửa hợp đồng chung"
+    +'html,body{margin:0;padding:0;background:#fff}'
+    +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
+    +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
+    +'section.docx{width:auto!important;min-height:0!important;max-height:none!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
+    +'section.docx>article{margin:0!important;display:block!important}'
+    +'article>table{width:auto!important;table-layout:auto!important;float:none!important;margin:0 auto 6pt!important;max-width:100%!important}'
+    +'article>table td{word-wrap:break-word;overflow-wrap:break-word}'
+    +'@media screen{body{background:#e9e9e9;padding:16px 0}.docx-wrapper{max-width:210mm;margin:0 auto!important;padding:'+_mgStr+'!important;box-sizing:border-box;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
+    +'</style>';
+  win.document.open();
+  win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(empName||'')+'</title>'+stylesCss+pageCss+'</head><body>'+contentHtml+'</body></html>');
+  win.document.close();
+  if(doPrint){ setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 500); toast('✅ Đang tạo bản in A4 — bật "Đầu trang & chân trang" để có số trang','success'); }
+  else { win.focus(); toast('✅ Đã mở bản xem trước hợp đồng','success'); }
+  if(reset)reset();
+}
 function _doPrintPDF(doPrint){
   doPrint = (doPrint !== false);
   const data=_mmBuildData(); const emp=empById(window._mmState.empId)||{};
@@ -14560,37 +14697,24 @@ function _doPrintPDF(doPrint){
   const btnLabel = doPrint ? '🖨️ PDF' : '👁️ Xem trước HĐ';
   const btn=document.getElementById(btnId); const reset=()=>{ if(btn){btn.disabled=false;btn.innerHTML=btnLabel;} };
   if(btn){ btn.disabled=true; btn.textContent='⏳ Đang tạo...'; }
+  // NHÁNH 1: admin đã sửa nội dung -> dùng HTML đã sửa, chỉ cần điền dữ liệu vào dấu giữ chỗ (không cần nạp thư viện)
+  if(DB.contractHtmlTemplate && DB.contractHtmlTemplate.html){
+    try{
+      const html=_mmApplyTokens(DB.contractHtmlTemplate.html, data);
+      _mmOpenPrintWindow(html, DB.contractHtmlTemplate.css||'', emp.name, doPrint, reset);
+    }catch(err){ console.error('[print] lỗi (mẫu đã sửa):', err); toast('❌ Lỗi tạo HĐ: '+(err.message||err),'error'); reset(); }
+    return;
+  }
+  // NHÁNH 2: mẫu gốc .docx -> điền token rồi render ra HTML
   _loadDocxLibs().then(()=>_loadPreviewLibs()).then(()=>{
     let blob; try{ blob=_mmFillTemplate(data); }catch(e){ throw new Error('Mẫu HĐ có lỗi token: '+(e.properties?JSON.stringify(e.properties.errors?e.properties.errors.map(x=>x.properties&&x.properties.explanation):e.properties):e.message)); }
     const holder=document.createElement('div'); holder.style.cssText='position:fixed;left:-99999px;top:0';
     const styleHolder=document.createElement('div');
     document.body.appendChild(holder); document.body.appendChild(styleHolder);
-    // Để TRÌNH DUYỆT tự ngắt trang (giữ nguyên cấu trúc docx-preview -> bảng/chữ đúng, ra đủ trang như Word)
     return window.docx.renderAsync(blob, holder, styleHolder, {inWrapper:true, ignoreLastRenderedPageBreak:true, breakPages:false, renderFooters:false, renderHeaders:false}).then(()=>{
       const contentHtml = holder.innerHTML; const stylesCss = styleHolder.innerHTML;
       holder.remove(); styleHolder.remove();
-      const win=window.open('','_blank');
-      if(!win){ toast('Trình duyệt chặn cửa sổ — cho phép popup rồi thử lại','warning'); reset(); return; }
-      // Khổ A4, lề: trên .85" / phải .5" / dưới .7" / trái .95" (lề trái rộng hơn). Áp cho MỌI trang qua @page.
-      const pageCss='<style>'
-        +'@page{size:A4;margin:0.9in 0in 0.7in 0.25in}' // trên / phải 0 / dưới / trái 0.25" (theo yêu cầu)
-        +'html,body{margin:0;padding:0;background:#fff}'
-        +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
-        +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
-        +'section.docx{width:auto!important;min-height:0!important;max-height:none!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
-        +'section.docx>article{margin:0!important;display:block!important}'
-        // letterhead (bảng float rộng) -> bỏ float, để bề ngang tự nhiên và CĂN GIỮA trang
-        +'article>table{width:auto!important;table-layout:auto!important;float:none!important;margin:0 auto 6pt!important;max-width:100%!important}'
-        +'article>table td{word-wrap:break-word;overflow-wrap:break-word}'
-        // Màn hình xem trước cũng hiển thị đúng lề như khi in
-        +'@media screen{body{background:#e9e9e9;padding:16px 0}.docx-wrapper{max-width:210mm;margin:0 auto!important;padding:0.9in 0in 0.7in 0.25in!important;box-sizing:border-box;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
-        +'</style>';
-      win.document.open();
-      win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(emp.name||'')+'</title>'+stylesCss+pageCss+'</head><body>'+contentHtml+'</body></html>');
-      win.document.close();
-      if(doPrint){ setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 500); toast('✅ Đang tạo bản in A4 — Khổ A4, bật "Đầu trang & chân trang" để có số trang','success'); }
-      else { win.focus(); toast('✅ Đã mở bản xem trước hợp đồng','success'); }
-      reset();
+      _mmOpenPrintWindow(contentHtml, stylesCss, emp.name, doPrint, reset);
     });
   }).catch(err=>{ console.error('[print] lỗi:', err); toast('❌ Lỗi tạo HĐ: '+(err.message||err),'error'); reset(); });
 }
@@ -40453,7 +40577,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v194'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v194'
+window.APP_BUILD = 'v196'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v196'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
