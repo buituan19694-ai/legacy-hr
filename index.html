@@ -14565,48 +14565,30 @@ function _doPrintPDF(doPrint){
     const holder=document.createElement('div'); holder.style.cssText='position:fixed;left:-99999px;top:0';
     const styleHolder=document.createElement('div');
     document.body.appendChild(holder); document.body.appendChild(styleHolder);
-    // renderFooters:false — bỏ footer "1 | Page" tĩnh của docx-preview, tự đánh số trang sau khi phân trang
-    return window.docx.renderAsync(blob, holder, styleHolder, {inWrapper:true, ignoreLastRenderedPageBreak:true, breakPages:true, renderFooters:false, renderHeaders:false}).then(()=>{
-      const origSec = holder.querySelector('section.docx') || holder.firstElementChild;
-      if(!origSec){ throw new Error('Không đọc được nội dung HĐ'); }
-      // ==== Phân trang NGAY TRONG APP (font đã sẵn, đo chính xác) — khổ A4, lề khớp bề rộng file Word ====
-      const PAD='0.85in 0.64in 0.7in 0.95in'; // trên / phải / dưới / trái -> lề trái rộng hơn, chừa chỗ footer
-      const stage=document.createElement('div'); stage.style.cssText='position:fixed;left:-99999px;top:0;width:210mm'; document.body.appendChild(stage);
-      const mkpg=()=>{
-        const p=document.createElement('div'); p.className='mmpg';
-        p.style.cssText='position:relative;width:210mm;height:297mm;box-sizing:border-box;padding:'+PAD+';overflow:hidden;background:#fff';
-        const w=document.createElement('div'); w.className='docx-wrapper'; w.style.cssText='padding:0;margin:0;background:transparent;display:block';
-        const s=origSec.cloneNode(false); s.removeAttribute('style'); s.removeAttribute('id');
-        s.style.cssText='width:100%;min-height:0;padding:0;margin:0;box-shadow:none;background:transparent;display:block';
-        w.appendChild(s); p.appendChild(w); stage.appendChild(p); p._body=s; return p;
-      };
-      const probe=mkpg(); const cs=getComputedStyle(probe);
-      const limit=probe.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-44; stage.removeChild(probe); // -44: chừa chỗ cho footer, không đè chữ
-      let page=mkpg(), body=page._body;
-      const kids=[].slice.call(origSec.children);
-      for(let i=0;i<kids.length;i++){ const el=kids[i]; body.appendChild(el); if(body.offsetHeight>limit && body.children.length>1){ body.removeChild(el); page=mkpg(); body=page._body; body.appendChild(el); } }
-      const pages=[].slice.call(stage.querySelectorAll('.mmpg'));
-      pages.forEach((p,idx)=>{ const f=document.createElement('div'); f.className='mmfoot'; f.textContent=(idx+1)+' | Page'; p.appendChild(f); });
-      const pagesHtml=stage.innerHTML; const stylesCss=styleHolder.innerHTML;
-      stage.remove(); holder.remove(); styleHolder.remove();
+    // Để TRÌNH DUYỆT tự ngắt trang (giữ nguyên cấu trúc docx-preview -> bảng/chữ đúng, ra đủ trang như Word)
+    return window.docx.renderAsync(blob, holder, styleHolder, {inWrapper:true, ignoreLastRenderedPageBreak:true, breakPages:false, renderFooters:false, renderHeaders:false}).then(()=>{
+      const contentHtml = holder.innerHTML; const stylesCss = styleHolder.innerHTML;
+      holder.remove(); styleHolder.remove();
       const win=window.open('','_blank');
       if(!win){ toast('Trình duyệt chặn cửa sổ — cho phép popup rồi thử lại','warning'); reset(); return; }
+      // Khổ A4, lề: trên .85" / phải .5" / dưới .7" / trái .95" (lề trái rộng hơn). Áp cho MỌI trang qua @page.
       const pageCss='<style>'
-        +'@page{size:A4;margin:0}'
+        +'@page{size:A4;margin:0.85in 0.5in 0.7in 0.95in}'
         +'html,body{margin:0;padding:0;background:#fff}'
-        +'.docx-wrapper{padding:0!important;margin:0!important;background:transparent!important}'
-        +'section.docx{width:100%!important;min-height:0!important;padding:0!important;margin:0!important;box-shadow:none!important;background:transparent!important}'
-        +'.mmpg{page-break-after:always}.mmpg:last-child{page-break-after:auto}'
-        +'.mmpg table{max-width:100%}'
-        +'.mmfoot{position:absolute;left:0.95in;right:0.64in;bottom:0.28in;text-align:right;font-size:10pt;color:#7f7f7f;letter-spacing:.5px;border-top:1px solid #d9d9d9;padding-top:3px;font-family:"Times New Roman",serif}'
-        +'@media screen{body{background:#e9e9e9}.mmpg{margin:12px auto!important;box-shadow:0 1px 8px rgba(0,0,0,.25)}}'
-        +'@media print{.mmpg{box-shadow:none!important;margin:0!important}}'
+        +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
+        +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
+        +'section.docx{width:auto!important;min-height:0!important;max-height:none!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
+        +'section.docx>article{margin:0!important;display:block!important}'
+        // letterhead là bảng float rộng hơn trang -> ép vừa khổ, bỏ float để không chồng/không cắt
+        +'article>table{width:100%!important;table-layout:fixed!important;float:none!important;margin:0 auto 6pt!important}'
+        +'article>table td{word-wrap:break-word;overflow-wrap:break-word}'
+        +'@media screen{body{background:#e9e9e9;padding:16px 0}.docx-wrapper{max-width:210mm;margin:0 auto!important;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
         +'</style>';
       win.document.open();
-      win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(emp.name||'')+'</title>'+stylesCss+pageCss+'</head><body>'+pagesHtml+'</body></html>');
+      win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(emp.name||'')+'</title>'+stylesCss+pageCss+'</head><body>'+contentHtml+'</body></html>');
       win.document.close();
-      if(doPrint){ setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 500); toast('✅ Đang tạo bản in A4 ('+pages.length+' trang) — chọn "Lưu dạng PDF"','success'); }
-      else { win.focus(); toast('✅ Đã mở bản xem trước HĐ ('+pages.length+' trang)','success'); }
+      if(doPrint){ setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 500); toast('✅ Đang tạo bản in A4 — Khổ A4, bật "Đầu trang & chân trang" để có số trang','success'); }
+      else { win.focus(); toast('✅ Đã mở bản xem trước hợp đồng','success'); }
       reset();
     });
   }).catch(err=>{ console.error('[print] lỗi:', err); toast('❌ Lỗi tạo HĐ: '+(err.message||err),'error'); reset(); });
@@ -40470,7 +40452,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v191'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v191'
+window.APP_BUILD = 'v192'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v192'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
