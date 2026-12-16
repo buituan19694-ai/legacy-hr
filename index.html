@@ -11995,10 +11995,20 @@ function editCustomField(id){
       <div class="field full"><label>Gợi ý nhập (placeholder)</label>
         <input id="cf_placeholder" value="${escapeHtml(cf.placeholder)}" placeholder="Văn bản gợi ý cho người dùng">
       </div>
+      ${(cf.dynamicOptions==='recruitSources' || cf.key==='recruitSource') ? (()=>{
+        const SRC_DEF = ['Hoteljob','LinkedIn','Vietnamworks','TopCV','Fanpage','Referral','Headhunter','Walk-in',(_lang==="en"?"Other":"Khác")];
+        const custom = (DB.customRecruitSources||[]).filter(s=>s && !SRC_DEF.includes(s));
+        return `<div class="field full">
+          <label>Các lựa chọn nguồn tuyển dụng</label>
+          <div style="font-size:12px;color:var(--ink-dim);margin-bottom:6px">Nguồn mặc định (luôn có): <b>${SRC_DEF.map(escapeHtml).join(', ')}</b></div>
+          <label style="font-size:12px;color:var(--ink-muted)">➕ Nguồn bạn thêm (mỗi dòng 1 nguồn hoặc cách nhau bởi dấu phẩy):</label>
+          <textarea id="cf_dynsrc" placeholder="VD: JobStreet&#10;Giới thiệu nội bộ&#10;Hội chợ việc làm">${escapeHtml(custom.join('\n'))}</textarea>
+        </div>`;
+      })() : `
       <div class="field full" id="cf_options_wrap" style="display:${cf.type==='select'?'block':'none'}">
         <label>Các lựa chọn (cách nhau bởi dấu phẩy) *</label>
         <textarea id="cf_options" placeholder="VD: Độc thân, Đã kết hôn, Ly hôn, Khác">${escapeHtml(cf.options)}</textarea>
-      </div>
+      </div>`}
       <div class="field full">
         <label style="display:flex;align-items:center;gap:10px;cursor:pointer">
           <input type="checkbox" id="cf_showInTable" ${cf.showInTable?'checked':''} style="width:auto">
@@ -12017,7 +12027,8 @@ function editCustomField(id){
 
 function toggleCFOptions(){
   const t = $s('cf_type');
-  $('#cf_options_wrap').style.display = (t==='select') ? 'block' : 'none';
+  const w = document.getElementById('cf_options_wrap');
+  if(w) w.style.display = (t==='select') ? 'block' : 'none';
 }
 
 function saveCustomField(id, isNew){
@@ -12028,7 +12039,10 @@ function saveCustomField(id, isNew){
   const placeholder = $('#cf_placeholder').value.trim();
   const required = $s('cf_required') === 'true';
   const showInTable = $('#cf_showInTable').checked;
-  const options = type==='select' ? $('#cf_options').value.trim() : '';
+  const existingCf = id ? DB.customFields.find(x=>x.id===id) : null;
+  const isDynSrc = !!(existingCf && (existingCf.dynamicOptions==='recruitSources' || existingCf.key==='recruitSource'));
+  const optEl = document.getElementById('cf_options');
+  let options = (type==='select' && optEl) ? optEl.value.trim() : (existingCf ? (existingCf.options||'') : '');
 
   if(!label){ toast('Vui lòng nhập tên hiển thị','error'); return; }
   if(!key){ toast('Vui lòng nhập khoá định danh','error'); return; }
@@ -12036,7 +12050,14 @@ function saveCustomField(id, isNew){
     toast('Khoá chỉ gồm chữ cái không dấu, số và dấu _; bắt đầu bằng chữ','error');
     return;
   }
-  if(type==='select' && !options){ toast('Trường lựa chọn cần ít nhất 1 option','error'); return; }
+  // Nguồn tuyển dụng: lưu danh sách nguồn ĐỘNG (customRecruitSources), không bắt buộc ô options
+  if(isDynSrc){
+    const SRC_DEF = ['Hoteljob','LinkedIn','Vietnamworks','TopCV','Fanpage','Referral','Headhunter','Walk-in',(_lang==="en"?"Other":"Khác")];
+    const raw = (document.getElementById('cf_dynsrc')||{}).value || '';
+    const list = raw.split(/[\n,]/).map(s=>s.trim()).filter(Boolean).filter(s=>!SRC_DEF.includes(s));
+    DB.customRecruitSources = [...new Set(list)];
+    try{ saveData(['customRecruitSources']); }catch(_){}
+  } else if(type==='select' && !options){ toast('Trường lựa chọn cần ít nhất 1 option','error'); return; }
 
   const dup = DB.customFields.find(x=>x.key===key && x.id!==id);
   const standardKeys = ['code','name','email','phone','dob','gender','deptId','role','level','joined','status','kpi','id'];
@@ -14706,27 +14727,53 @@ function _mmFillTemplate(data){
 }
 // IN / LƯU PDF (chính) — render .docx -> HTML rồi mở hộp thoại in
 // Mở bản HĐ đã điền trong tab mới. doPrint=true: tự mở hộp thoại in/PDF; false: chỉ xem trước.
-// Mở cửa sổ in với nội dung HTML + CSS đã có (dùng chung cho cả 2 nhánh: mẫu gốc & mẫu đã sửa)
+// Mở cửa sổ in — TỰ phân trang A4 trong app + tự đánh số "n | Page" (không cần đầu/chân trang của Chrome)
 function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
-  const win=window.open('','_blank');
-  if(!win){ toast('Trình duyệt chặn cửa sổ — cho phép popup rồi thử lại','warning'); if(reset)reset(); return; }
-  const _mg=_mmMargins(); const _mgStr=_mg.top+'in '+_mg.right+'in '+_mg.bottom+'in '+_mg.left+'in'; // trên phải dưới trái
-  const pageCss='<style>'
-    +'@page{size:A4;margin:'+_mgStr+'}' // lề do admin cài trong "Chỉnh sửa hợp đồng chung"
-    +'html,body{margin:0;padding:0;background:#fff}'
+  const mg=_mmMargins(); const padStr=mg.top+'in '+mg.right+'in '+mg.bottom+'in '+mg.left+'in';
+  const coreCss=''
     +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
     +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
-    +'section.docx{width:auto!important;min-height:0!important;max-height:none!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
+    +'section.docx{width:auto!important;min-height:0!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
     +'section.docx>article{margin:0!important;display:block!important}'
     +'article>table{width:auto!important;table-layout:auto!important;float:none!important;margin:0 auto 6pt!important;max-width:100%!important}'
-    +'article>table td{word-wrap:break-word;overflow-wrap:break-word}'
-    +'@media screen{body{background:#e9e9e9;padding:16px 0}.docx-wrapper{max-width:210mm;margin:0 auto!important;padding:'+_mgStr+'!important;box-sizing:border-box;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
+    +'article>table td{word-wrap:break-word;overflow-wrap:break-word}';
+  // ---- Phân trang NGAY TRONG APP (font sẵn, đo chính xác) ----
+  const measStyle=document.createElement('style');
+  measStyle.textContent=stylesCss+coreCss+'.mmpg{position:relative;width:210mm;height:297mm;box-sizing:border-box;overflow:hidden;background:#fff;padding:'+padStr+'}';
+  document.head.appendChild(measStyle);
+  const src=document.createElement('div'); src.innerHTML=contentHtml;
+  const art0=src.querySelector('article');
+  const kids = art0 ? [].slice.call(art0.children) : [].slice.call((src.querySelector('section.docx')||src).children);
+  const stage=document.createElement('div'); stage.style.cssText='position:fixed;left:-99999px;top:0'; document.body.appendChild(stage);
+  const mk=()=>{ const p=document.createElement('div'); p.className='mmpg';
+    const w=document.createElement('div'); w.className='docx-wrapper';
+    const s=document.createElement('section'); s.className='docx'; const a=document.createElement('article');
+    s.appendChild(a); w.appendChild(s); p.appendChild(w); stage.appendChild(p); p._art=a; return p; };
+  const probe=mk(); const cs=getComputedStyle(probe);
+  const limit=probe.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-28; stage.removeChild(probe);
+  let page=mk(), art=page._art;
+  for(let i=0;i<kids.length;i++){ const el=kids[i]; art.appendChild(el); if(art.offsetHeight>limit && art.children.length>1){ art.removeChild(el); page=mk(); art=page._art; art.appendChild(el); } }
+  const pages=[].slice.call(stage.querySelectorAll('.mmpg'));
+  pages.forEach((p,idx)=>{ const f=document.createElement('div'); f.className='mmfoot'; f.style.cssText='left:'+mg.left+'in;right:'+mg.right+'in;bottom:'+(mg.bottom/2)+'in'; f.textContent=(idx+1)+' | Page'; p.appendChild(f); });
+  const pagesHtml=stage.innerHTML; stage.remove(); measStyle.remove();
+  // ---- Mở cửa sổ in với các trang đã chia sẵn ----
+  const win=window.open('','_blank');
+  if(!win){ toast('Trình duyệt chặn cửa sổ — cho phép popup rồi thử lại','warning'); if(reset)reset(); return; }
+  const pageCss='<style>'
+    +'@page{size:A4;margin:0}'
+    +'html,body{margin:0;padding:0;background:#fff}'
+    +coreCss
+    +'.mmpg{position:relative;width:210mm;height:297mm;box-sizing:border-box;overflow:hidden;background:#fff;padding:'+padStr+';page-break-after:always}'
+    +'.mmpg:last-child{page-break-after:auto}'
+    +'.mmfoot{position:absolute;text-align:right;font-size:10pt;color:#7f7f7f;letter-spacing:.5px;border-top:1px solid #d9d9d9;padding-top:3px;font-family:"Times New Roman",serif}'
+    +'@media screen{body{background:#e9e9e9;padding:16px 0}.mmpg{margin:12px auto;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
+    +'@media print{.mmpg{box-shadow:none!important;margin:0!important}}'
     +'</style>';
   win.document.open();
-  win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(empName||'')+'</title>'+stylesCss+pageCss+'</head><body>'+contentHtml+'</body></html>');
+  win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(empName||'')+'</title>'+stylesCss+pageCss+'</head><body>'+pagesHtml+'</body></html>');
   win.document.close();
-  if(doPrint){ setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 500); toast('✅ Đang tạo bản in A4 — bật "Đầu trang & chân trang" để có số trang','success'); }
-  else { win.focus(); toast('✅ Đã mở bản xem trước hợp đồng','success'); }
+  if(doPrint){ setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 400); toast('✅ Bản in A4 ('+pages.length+' trang) — trong hộp thoại in BỎ tích "Đầu trang và chân trang"','success'); }
+  else { win.focus(); toast('✅ Đã mở xem trước ('+pages.length+' trang)','success'); }
   if(reset)reset();
 }
 function _doPrintPDF(doPrint){
@@ -40616,7 +40663,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v197'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v197'
+window.APP_BUILD = 'v199'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v199'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
