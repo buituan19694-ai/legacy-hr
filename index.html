@@ -2592,9 +2592,11 @@ $('#modal').addEventListener('click', e => { if(e.target.id==='modal') closeModa
    ========================================================= */
 let _activeEmpPickerField = null;
 let _empPickerSearchQuery = '';
+let _empPickerOnSelect = null; // nếu set, chọn NV sẽ gọi callback thay vì gán vào field
 
-function openEmpPicker(fieldId, hint=''){
+function openEmpPicker(fieldId, hint='', onSelect=null){
   _activeEmpPickerField = fieldId;
+  _empPickerOnSelect = onSelect;
   _empPickerSearchQuery = '';
   const overlay = document.getElementById('empPickerOverlay');
   document.getElementById('empPickerHint').textContent = hint || '';
@@ -2643,6 +2645,7 @@ function filterEmpPicker(value){
 }
 
 function selectEmpInPicker(empId){
+  if(_empPickerOnSelect){ const cb=_empPickerOnSelect; _empPickerOnSelect=null; closeEmpPicker(); try{ cb(empId); }catch(e){ console.error(e); } return; }
   if(!_activeEmpPickerField) return;
   const hidden = document.getElementById(_activeEmpPickerField);
   if(hidden) hidden.value = empId;
@@ -2680,6 +2683,7 @@ function clearEmpPicker(fieldId){
 function closeEmpPicker(){
   document.getElementById('empPickerOverlay').classList.remove('open');
   _activeEmpPickerField = null;
+  _empPickerOnSelect = null;
 }
 
 document.getElementById('empPickerOverlay').addEventListener('click', e => {
@@ -11898,12 +11902,9 @@ function manageCustomFields(){
 
   openModal(`
     <div class="modal-head">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-        <div>
-          <div class="modal-title">Quản lý <em>trường tuỳ chỉnh</em></div>
-          <div class="modal-sub">${DB.customFields.length} trường · Thêm/sửa/xoá các cột thông tin nhân viên</div>
-        </div>
-        <button class="btn btn-primary" onclick="editCustomField()">${ICONS.plus} Thêm trường</button>
+      <div>
+        <div class="modal-title">Quản lý <em>trường tuỳ chỉnh</em></div>
+        <div class="modal-sub">${DB.customFields.length} trường · Thêm/sửa/xoá các cột thông tin nhân viên</div>
       </div>
     </div>
 
@@ -11915,7 +11916,10 @@ function manageCustomFields(){
         </div>
       ` : Object.entries(grouped).map(([g,fields])=>`
         <div style="margin-bottom:18px">
-          <div style="font-size:10.5px;color:var(--accent);letter-spacing:.18em;text-transform:uppercase;font-weight:600;padding:4px 0 10px;border-bottom:1px solid var(--border);margin-bottom:8px">${escapeHtml(g)} · ${fields.length}</div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 0 10px;border-bottom:1px solid var(--border);margin-bottom:8px">
+            <span style="font-size:10.5px;color:var(--accent);letter-spacing:.18em;text-transform:uppercase;font-weight:600">${escapeHtml(g)} · ${fields.length}</span>
+            <button class="btn btn-icon" style="font-size:11px;padding:3px 8px" onclick="_cfAddInGroup('${encodeURIComponent(g)}')" title="Thêm trường vào nhóm ${escapeHtml(g)}">${ICONS.plus} Thêm trường</button>
+          </div>
           ${fields.map(cf=>`
             <div class="cf-row">
               <div class="cf-row-main">
@@ -11944,10 +11948,11 @@ function manageCustomFields(){
   `, true);
 }
 
-function editCustomField(id){
+window._cfAddInGroup = function(enc){ try{ editCustomField('', decodeURIComponent(enc)); }catch(_){ editCustomField(); } };
+function editCustomField(id, presetGroup){
   const isNew = !id;
   const cf = isNew
-    ? {id:uid(), key:'', label:'', type:'text', group:(_lang==="en"?"Other":"Khác"), placeholder:'', required:false, showInTable:false, options:''}
+    ? {id:uid(), key:'', label:'', type:'text', group:(presetGroup || (_lang==="en"?"Other":"Khác")), placeholder:'', required:false, showInTable:false, options:''}
     : {...DB.customFields.find(x=>x.id===id)};
   if(!cf) return;
 
@@ -13678,6 +13683,7 @@ function renderContracts(main){
         <div class="page-sub">${_ctrRestricted ? 'Xem CBNV bộ phận bạn sắp hết hạn hợp đồng' : `Quản lý HĐ của ${totalActive} CBNV đang làm · Tổng ${DB.contracts.length} bản ghi (kể cả lịch sử)`}</div>
       </div>
       <div class="topbar-actions">
+        <button class="btn" onclick="_mmOpenPicker()" title="Tìm 1 CBNV bất kỳ và in lại hợp đồng (backup khi thất lạc bản giấy)">🖨️ In hợp đồng</button>
         ${(typeof window.isAdmin==='function' && window.isAdmin()) ? `<button class="btn" onclick="_mmOpenSettings()" title="Sửa nội dung mẫu hợp đồng và lề in — áp dụng cho mọi HĐ">⚙️ Mẫu hợp đồng</button>` : ''}
         ${_ctrRestricted ? '' : `
         <button class="btn" onclick="exportContractExcel()">${ICONS.download} Xuất Excel</button>
@@ -14547,6 +14553,11 @@ function _mmCalcEnd(type, startIso){
   return ed.toISOString().slice(0,10);
 }
 
+// In hợp đồng cho bất kỳ CBNV nào (backup) — tìm theo tên/mã rồi mở bảng tạo HĐ
+window._mmOpenPicker = function(){
+  if(typeof openEmpPicker !== 'function'){ toast('Không mở được danh sách nhân viên','error'); return; }
+  openEmpPicker(null, 'Tìm CBNV theo tên hoặc mã để in lại hợp đồng', function(empId){ generateContract(empId); });
+};
 function generateContract(contractId){
   // v184: hỗ trợ cả HĐ thật (DB.contracts) lẫn dòng tổng hợp từ customData (id='cf_'+empId) hoặc truyền thẳng empId
   let c = (DB.contracts||[]).find(x => x.id === contractId);
@@ -40663,7 +40674,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v199'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v199'
+window.APP_BUILD = 'v201'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v201'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
