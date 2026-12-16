@@ -14341,9 +14341,19 @@ function _mmCalcEnd(type, startIso){
 }
 
 function generateContract(contractId){
-  const c = (DB.contracts||[]).find(x => x.id === contractId);
-  if(!c){ toast('Không tìm thấy hợp đồng','error'); return; }
-  const emp = empById(c.empId);
+  // v184: hỗ trợ cả HĐ thật (DB.contracts) lẫn dòng tổng hợp từ customData (id='cf_'+empId) hoặc truyền thẳng empId
+  let c = (DB.contracts||[]).find(x => x.id === contractId);
+  let emp = c ? empById(c.empId) : null;
+  if(!emp){
+    let empId = contractId;
+    if(typeof contractId==='string' && contractId.indexOf('cf_')===0) empId = contractId.slice(3);
+    emp = empById(empId);
+    if(emp){
+      const _cd = DB.customData[emp.id]||{};
+      const _toISO = s => (s&&/^\d{2}\/\d{2}\/\d{4}$/.test(s)) ? s.split('/').reverse().join('-') : s;
+      c = { id: contractId, empId: emp.id, type: _cd.currentContractType||'', endDate: _toISO(_cd.contractEnd||_cd.currentContractEnd||'')||'' };
+    }
+  }
   if(!emp){ toast('Không tìm thấy nhân viên','error'); return; }
   const cd = DB.customData[emp.id] || {};
   let suggestedType = 'term12';
@@ -40313,7 +40323,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v183'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v183'
+window.APP_BUILD = 'v184'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v184'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
