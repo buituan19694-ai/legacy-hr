@@ -14458,34 +14458,14 @@ function _renderMMModal(){
         ${fld('Mức lương theo chức danh (VNĐ)','mm_luongCB', (cd.baseSalary||'')?_mmMoney(cd.baseSalary):'')}
         ${fld('Khoản bổ sung khác (VNĐ)','mm_luongBoSung', (cd.bonusSalary||'')?_mmMoney(cd.bonusSalary):'')}
       </div>
-      <div style="font-size:11px;font-weight:700;color:var(--accent);margin:14px 0 6px;letter-spacing:.04em">④ TÙY BIẾN / MẪU HĐ ${(DB.contractDocxTemplate&&DB.contractDocxTemplate.length>100)?'<span style="color:var(--success);font-weight:600">· đang dùng mẫu của bạn</span>':'<span style="color:var(--ink-muted);font-weight:400">· đang dùng mẫu mặc định</span>'}</div>
-      <div style="padding:10px 12px;background:var(--bg-elev);border:1px solid var(--border);border-radius:8px;font-size:12px;color:var(--ink-dim)">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:8px">
-          <label class="btn" style="cursor:pointer;font-size:12px">📤 Upload mẫu HĐ (.docx) của tôi<input type="file" accept=".docx" style="display:none" onchange="_mmUploadTemplate(this)"></label>
-          ${(DB.contractDocxTemplate&&DB.contractDocxTemplate.length>100)?`<button class="btn" style="font-size:12px" onclick="_mmResetTemplate()">↩️ Dùng lại mẫu mặc định</button>`:''}
-        </div>
-        <div style="font-size:11.5px;line-height:1.7">Bạn có thể tải mẫu HĐ Word của riêng mình lên, đặt <b>{tên_trường}</b> ở <b>bất cứ vị trí nào</b> muốn điền dữ liệu. Các token dùng được:</div>
-        <div style="margin-top:6px;display:flex;flex-wrap:wrap;gap:4px">
-          ${['maNV','hoTen','hoTenEn','ngaySinh','gioiTinh','soDienThoai','email','quocTich','danToc','tonGiao','tinhTrangHonNhan','soCCCD','ngayCapCCCD','noiCapCCCD','noiCapCCCDEn','soBHXH','maSoThue','diaChi','diaChiEn','diaChiGoc','boPhan','chucDanh','chucDanhVn','chucDanhEn','capNhanSu','congThang','noiLamViec','loaiHD','loaiHDEn','ngayBatDauFull','ngayKetThucFull','ngayKyFull','luongCB','luongBoSung','luongTong','hocVan','noiDaoTao','chuyenNganh','taiKhoanBIDV','chiNhanhBIDV','taiKhoanVCB','chiNhanhVCB'].map(t=>`<code style="font-size:10.5px;background:var(--bg-card);border:1px solid var(--border);border-radius:4px;padding:1px 5px;color:var(--accent)">{${t}}</code>`).join('')}
-        </div>
-        <div style="margin-top:10px;font-size:11.5px">➕ Thêm token tùy ý (điền vào mẫu của bạn):</div>
-        <div id="mm_customRows" style="margin-top:6px">
-          ${(window._mmCustomRows||[]).map((r,i)=>`<div style="display:flex;gap:6px;margin-bottom:6px">
-            <input id="mm_ck_${i}" value="${escapeHtml(r.k||'')}" placeholder="tên token (vd: ghiChu)" style="flex:1;padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:12px">
-            <input id="mm_cv_${i}" value="${escapeHtml(r.v||'')}" placeholder="giá trị điền vào" style="flex:2;padding:6px 9px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:12px">
-            <button class="btn" onclick="_mmDelCustomRow(${i})" style="padding:4px 10px" title="Xóa">✕</button>
-          </div>`).join('')}
-        </div>
-        <button class="btn" style="font-size:12px;margin-top:4px" onclick="_mmAddCustomRow()">＋ Thêm trường</button>
-      </div>
       <div style="margin-top:10px;padding:9px 12px;background:rgba(125,211,192,.08);border-left:3px solid var(--success);border-radius:4px;font-size:12px;color:var(--ink-dim)">
-        💡 Bấm <b>In / Lưu PDF</b> để in thẳng hoặc lưu PDF. Hoặc tải <b>.docx</b> nếu muốn sửa tiếp bằng Word.
+        💡 <b>Xem trước HĐ</b> để kiểm tra nội dung · <b>PDF</b> để in thẳng hoặc lưu file PDF. Hợp đồng theo đúng mẫu HĐLĐ song ngữ của bạn.
       </div>
     </div>
     <div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
       <button class="btn" onclick="closeModal()">Hủy</button>
-      <button class="btn" id="mm_genBtn" onclick="_doGenerateDocx()">⬇️ Tải .docx</button>
-      <button class="btn btn-primary" id="mm_printBtn" onclick="_doPrintPDF()">🖨️ In / Lưu PDF</button>
+      <button class="btn" id="mm_previewBtn" onclick="_mmPreview()">👁️ Xem trước HĐ</button>
+      <button class="btn btn-primary" id="mm_printBtn" onclick="_doPrintPDF()">🖨️ PDF</button>
     </div>
   `;
 }
@@ -14548,9 +14528,13 @@ function _mmFillTemplate(data){
   return doc.getZip().generate({type:'blob', mimeType:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'});
 }
 // IN / LƯU PDF (chính) — render .docx -> HTML rồi mở hộp thoại in
-function _doPrintPDF(){
+// Mở bản HĐ đã điền trong tab mới. doPrint=true: tự mở hộp thoại in/PDF; false: chỉ xem trước.
+function _doPrintPDF(doPrint){
+  doPrint = (doPrint !== false);
   const data=_mmBuildData(); const emp=empById(window._mmState.empId)||{};
-  const btn=document.getElementById('mm_printBtn'); const reset=()=>{ if(btn){btn.disabled=false;btn.innerHTML='🖨️ In / Lưu PDF';} };
+  const btnId = doPrint ? 'mm_printBtn' : 'mm_previewBtn';
+  const btnLabel = doPrint ? '🖨️ PDF' : '👁️ Xem trước HĐ';
+  const btn=document.getElementById(btnId); const reset=()=>{ if(btn){btn.disabled=false;btn.innerHTML=btnLabel;} };
   if(btn){ btn.disabled=true; btn.textContent='⏳ Đang tạo...'; }
   _loadDocxLibs().then(()=>_loadPreviewLibs()).then(()=>{
     let blob; try{ blob=_mmFillTemplate(data); }catch(e){ throw new Error('Mẫu HĐ có lỗi token: '+(e.properties?JSON.stringify(e.properties.errors?e.properties.errors.map(x=>x.properties&&x.properties.explanation):e.properties):e.message)); }
@@ -14559,18 +14543,19 @@ function _doPrintPDF(){
     document.body.appendChild(holder); document.body.appendChild(styleHolder);
     return window.docx.renderAsync(blob, holder, styleHolder, {inWrapper:true, ignoreLastRenderedPageBreak:true, breakPages:true}).then(()=>{
       const win=window.open('','_blank');
-      if(!win){ toast('Trình duyệt chặn cửa sổ in — cho phép popup rồi thử lại','warning'); holder.remove(); styleHolder.remove(); reset(); return; }
-      const printCss='<style>@page{margin:1.2cm} body{background:#fff;margin:0} .docx-wrapper{background:#fff!important;padding:0!important;box-shadow:none!important} .docx-wrapper>section.docx{box-shadow:none!important;margin:0 auto!important} @media print{.docx-wrapper>section.docx{margin:0!important}}</style>';
+      if(!win){ toast('Trình duyệt chặn cửa sổ — cho phép popup rồi thử lại','warning'); holder.remove(); styleHolder.remove(); reset(); return; }
+      const printCss='<style>@page{margin:1.2cm} body{background:#f0f0f0;margin:0} .docx-wrapper{background:#f0f0f0!important;padding:20px 0!important} .docx-wrapper>section.docx{margin:0 auto 16px!important} @media print{body{background:#fff} .docx-wrapper{background:#fff!important;padding:0!important} .docx-wrapper>section.docx{box-shadow:none!important;margin:0!important}}</style>';
       win.document.open();
       win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(emp.name||'')+'</title>'+styleHolder.innerHTML+printCss+'</head><body>'+holder.innerHTML+'</body></html>');
       win.document.close();
       holder.remove(); styleHolder.remove();
-      setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 700);
+      if(doPrint){ setTimeout(()=>{ try{ win.focus(); win.print(); }catch(e){} }, 700); toast('✅ Mở bản in — chọn "Lưu dạng PDF" hoặc máy in','success'); }
+      else { win.focus(); toast('✅ Đã mở bản xem trước hợp đồng','success'); }
       reset();
-      toast('✅ Mở bản in — chọn "Lưu dạng PDF" hoặc máy in','success');
     });
-  }).catch(err=>{ console.error('[print] lỗi:', err); toast('❌ Lỗi tạo bản in: '+(err.message||err),'error'); reset(); });
+  }).catch(err=>{ console.error('[print] lỗi:', err); toast('❌ Lỗi tạo HĐ: '+(err.message||err),'error'); reset(); });
 }
+function _mmPreview(){ _doPrintPDF(false); }
 // Tải .docx (phụ) — để sửa thêm bằng Word
 function _doGenerateDocx(){
   const data=_mmBuildData(); const emp = empById(window._mmState.empId)||{};
@@ -40429,7 +40414,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v185'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v185'
+window.APP_BUILD = 'v186'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v186'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
