@@ -14570,7 +14570,7 @@ function _doPrintPDF(doPrint){
       const origSec = holder.querySelector('section.docx') || holder.firstElementChild;
       if(!origSec){ throw new Error('Không đọc được nội dung HĐ'); }
       // ==== Phân trang NGAY TRONG APP (font đã sẵn, đo chính xác) — khổ A4, lề khớp bề rộng file Word ====
-      const PAD='0.9in 0.64in 0.5in 0.69in'; // trên / phải / dưới / trái -> bề rộng nội dung ≈ 6.94in (bằng file Word)
+      const PAD='0.85in 0.64in 0.7in 0.95in'; // trên / phải / dưới / trái -> lề trái rộng hơn, chừa chỗ footer
       const stage=document.createElement('div'); stage.style.cssText='position:fixed;left:-99999px;top:0;width:210mm'; document.body.appendChild(stage);
       const mkpg=()=>{
         const p=document.createElement('div'); p.className='mmpg';
@@ -14581,7 +14581,7 @@ function _doPrintPDF(doPrint){
         w.appendChild(s); p.appendChild(w); stage.appendChild(p); p._body=s; return p;
       };
       const probe=mkpg(); const cs=getComputedStyle(probe);
-      const limit=probe.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-4; stage.removeChild(probe);
+      const limit=probe.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-44; stage.removeChild(probe); // -44: chừa chỗ cho footer, không đè chữ
       let page=mkpg(), body=page._body;
       const kids=[].slice.call(origSec.children);
       for(let i=0;i<kids.length;i++){ const el=kids[i]; body.appendChild(el); if(body.offsetHeight>limit && body.children.length>1){ body.removeChild(el); page=mkpg(); body=page._body; body.appendChild(el); } }
@@ -14598,7 +14598,7 @@ function _doPrintPDF(doPrint){
         +'section.docx{width:100%!important;min-height:0!important;padding:0!important;margin:0!important;box-shadow:none!important;background:transparent!important}'
         +'.mmpg{page-break-after:always}.mmpg:last-child{page-break-after:auto}'
         +'.mmpg table{max-width:100%}'
-        +'.mmfoot{position:absolute;left:0.69in;right:0.64in;bottom:0.22in;text-align:right;font-size:10pt;color:#7f7f7f;letter-spacing:.5px;border-top:1px solid #d9d9d9;padding-top:3px;font-family:"Times New Roman",serif}'
+        +'.mmfoot{position:absolute;left:0.95in;right:0.64in;bottom:0.28in;text-align:right;font-size:10pt;color:#7f7f7f;letter-spacing:.5px;border-top:1px solid #d9d9d9;padding-top:3px;font-family:"Times New Roman",serif}'
         +'@media screen{body{background:#e9e9e9}.mmpg{margin:12px auto!important;box-shadow:0 1px 8px rgba(0,0,0,.25)}}'
         +'@media print{.mmpg{box-shadow:none!important;margin:0!important}}'
         +'</style>';
@@ -40470,7 +40470,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v190'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v190'
+window.APP_BUILD = 'v191'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v191'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
