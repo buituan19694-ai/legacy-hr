@@ -14862,11 +14862,13 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
     if(baseFs) a.style.fontSize=baseFs;
     s.appendChild(a); w.appendChild(s); p.appendChild(w); stage.appendChild(p); p._art=a; return p; };
   const probe=mk(); const cs=getComputedStyle(probe);
-  const limit=probe.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-28; stage.removeChild(probe);
+  // Chừa ~0.65in cuối cho footer (để footer lên cao hơn, không đè/cắt chữ)
+  const footerReserve=Math.round(0.65*96);
+  const limit=probe.clientHeight-parseFloat(cs.paddingTop)-footerReserve; stage.removeChild(probe);
   let page=mk(), art=page._art;
   for(let i=0;i<kids.length;i++){ const el=kids[i]; art.appendChild(el); if(art.offsetHeight>limit && art.children.length>1){ art.removeChild(el); page=mk(); art=page._art; art.appendChild(el); } }
   const pages=[].slice.call(stage.querySelectorAll('.mmpg'));
-  pages.forEach((p,idx)=>{ const f=document.createElement('div'); f.className='mmfoot'; f.style.cssText='left:'+mg.left+'in;right:'+mg.right+'in;bottom:'+(mg.bottom/2)+'in'; f.textContent=(idx+1)+' | Page'; p.appendChild(f); });
+  pages.forEach((p,idx)=>{ const f=document.createElement('div'); f.className='mmfoot'; f.style.cssText='left:'+mg.left+'in;right:'+mg.right+'in;bottom:0.35in'; f.textContent=(idx+1)+' | Page'; p.appendChild(f); });
   // Đánh dấu các ô highlight VÀNG (field từ Word) để IN thì bỏ vàng, còn xem trước vẫn vàng
   stage.querySelectorAll('[style*="background-color: yellow"],[style*="background-color:yellow"]').forEach(el=>el.classList.add('mm-hl'));
   const pagesHtml=stage.innerHTML; stage.remove(); measStyle.remove();
@@ -40777,7 +40779,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v215'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v215'
+window.APP_BUILD = 'v216'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v216'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
