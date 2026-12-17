@@ -14420,6 +14420,20 @@ function _mmStripDashLines(container){
     if(t==='-'||t==='–'||t==='—'){ if(el.parentNode) el.parentNode.removeChild(el); }
   }); }catch(_){}
 }
+// Khi Enter: nếu dòng mới tự sinh ra CHỈ có dấu gạch thì xoá dấu đó, để lại dòng trống
+window._mmEnterClean = function(e){
+  if(e.key!=='Enter'||e.shiftKey) return;
+  const d=e.target && e.target.ownerDocument; if(!d) return;
+  const win=d.defaultView;
+  setTimeout(function(){ try{
+    const sel=win.getSelection(); if(!sel||!sel.rangeCount) return;
+    let node=sel.anchorNode; if(node&&node.nodeType===3) node=node.parentElement;
+    let block=node; while(block && block!==d.body && !/^(P|DIV|LI)$/.test(block.tagName)) block=block.parentElement;
+    if(!block||block===d.body) return;
+    const t=(block.textContent||'').replace(/[\s\u00A0]+/g,'');
+    if(t==='-'||t==='–'||t==='—'||t==='•'){ block.innerHTML='<br>'; const nr=d.createRange(); nr.setStart(block,0); nr.collapse(true); sel.removeAllRanges(); sel.addRange(nr); }
+  }catch(_){} },0);
+};
 function _mmApplyTokens(html, data){
   let h=html;
   // Nâng cấp mẫu cũ (lưu trước khi có noiLamViecEn): occurrence THỨ 2 của ⟦noiLamViec⟧ = dòng tiếng Anh -> ⟦noiLamViecEn⟧
@@ -14474,7 +14488,7 @@ window._mmEditContent = function(){
         <button class="btn btn-primary" onclick="_mmSaveContent()">💾 Lưu nội dung cho mọi HĐ</button>
       </div>`;
     openModalWide(modal);
-    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); _mmStripDashLines(d.body); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; d.addEventListener('selectionchange', _mmFsReadout); d.addEventListener('mouseup', _mmFsReadout); d.addEventListener('keyup', _mmFsReadout); } }catch(_){}}; f.onload=hi; } }, 30);
+    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); _mmStripDashLines(d.body); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; d.addEventListener('selectionchange', _mmFsReadout); d.addEventListener('mouseup', _mmFsReadout); d.addEventListener('keyup', _mmFsReadout); d.addEventListener('keydown', _mmEnterClean); } }catch(_){}}; f.onload=hi; } }, 30);
   };
   // Nếu đã có mẫu đã sửa -> mở lại để sửa tiếp; chưa có -> dựng từ mẫu gốc với dấu giữ chỗ
   if(DB.contractHtmlTemplate && DB.contractHtmlTemplate.html){ open(DB.contractHtmlTemplate.html, DB.contractHtmlTemplate.css||''); return; }
