@@ -14451,8 +14451,9 @@ window._mmEditContent = function(){
         </select>
         <button class="btn btn-icon" style="font-size:13px" onclick="_mmNudgeSel(-1)" title="Nhỏ 1pt cho đoạn bôi đen">A−</button>
         <button class="btn btn-icon" style="font-size:13px" onclick="_mmNudgeSel(1)" title="Lớn 1pt cho đoạn bôi đen">A+</button>
+        <button class="btn" style="font-size:12px" onclick="_mmUniformAll()" title="Đặt TẤT CẢ chữ nội dung về đúng cỡ của chỗ con trỏ đang đứng (trừ phần tiêu đề công ty)">⇅ Đồng đều toàn bộ về cỡ này</button>
         <span style="opacity:.4">|</span>
-        <span>Toàn bộ:</span>
+        <span>Phóng to toàn bộ:</span>
         <button class="btn btn-icon" onclick="_mmFsAdjust(-5)" title="Thu nhỏ toàn bộ">−</button>
         <span id="mmFsVal" style="min-width:42px;text-align:center;font-weight:600">${Math.round((window._mmEditScale||1)*100)}%</span>
         <button class="btn btn-icon" onclick="_mmFsAdjust(5)" title="Phóng to toàn bộ">+</button>
@@ -14491,8 +14492,24 @@ window._mmFsReadout = function(){
   if(!px) return;
   const scale=window._mmEditScale||1;
   const pt=Math.round(px/scale*72/96);
+  window._mmCurPt=pt;
   const cur=document.getElementById('mmFsCur'); if(cur) cur.textContent=pt+' pt';
   const selEl=document.getElementById('mmFsSel'); if(selEl){ const has=[].some.call(selEl.options,o=>o.value===String(pt)); selEl.value=has?String(pt):''; }
+};
+// Đặt TẤT CẢ chữ nội dung về đúng cỡ của chỗ con trỏ đang đứng (trừ letterhead đầu trang)
+window._mmUniformAll = function(){
+  const pt = window._mmCurPt;
+  if(!pt){ toast('Hãy bấm con trỏ vào đoạn chữ chuẩn trước (để lấy cỡ)','warning'); return; }
+  const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument){ return; }
+  const art=f.contentDocument.querySelector('article'); if(!art){ return; }
+  const headTable=art.querySelector('table'); // bảng letterhead đầu tiên — giữ nguyên
+  [].forEach.call(art.querySelectorAll('*'), el=>{
+    if(headTable && (el===headTable || headTable.contains(el))) return;
+    if(el.style && el.style.fontSize) el.style.fontSize='';
+  });
+  art.style.fontSize = pt+'pt'; // cỡ nền cho mọi chữ thường
+  toast('✅ Đã đồng đều toàn bộ chữ nội dung về '+pt+'pt','success');
+  try{ _mmFsReadout(); }catch(_){}
 };
 // Áp cỡ chữ (pt) cho ĐOẠN đang bôi đen trong trình sửa (giống Word)
 window._mmApplyFontSize = function(pt){
@@ -14833,11 +14850,13 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
   document.head.appendChild(measStyle);
   const src=document.createElement('div'); src.innerHTML=contentHtml;
   const art0=src.querySelector('article');
+  const baseFs = (art0 && art0.style && art0.style.fontSize) ? art0.style.fontSize : ''; // cỡ chữ "đồng đều" nếu có
   const kids = art0 ? [].slice.call(art0.children) : [].slice.call((src.querySelector('section.docx')||src).children);
   const stage=document.createElement('div'); stage.style.cssText='position:fixed;left:-99999px;top:0'; document.body.appendChild(stage);
   const mk=()=>{ const p=document.createElement('div'); p.className='mmpg';
     const w=document.createElement('div'); w.className='docx-wrapper';
     const s=document.createElement('section'); s.className='docx'; const a=document.createElement('article');
+    if(baseFs) a.style.fontSize=baseFs;
     s.appendChild(a); w.appendChild(s); p.appendChild(w); stage.appendChild(p); p._art=a; return p; };
   const probe=mk(); const cs=getComputedStyle(probe);
   const limit=probe.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom)-28; stage.removeChild(probe);
@@ -40755,7 +40774,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v211'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v211'
+window.APP_BUILD = 'v212'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v212'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
