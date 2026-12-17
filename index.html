@@ -14436,11 +14436,19 @@ window._mmEditContent = function(){
     const modal = `
       <div class="modal-head"><div class="modal-title">✏️ Sửa nội dung hợp đồng chung</div>
       <div class="modal-sub">Sửa chữ trực tiếp. Giữ nguyên các ô màu <b style="background:#fff3b0;padding:0 3px">⟦tên_trường⟧</b> — chỗ tự điền dữ liệu nhân viên (khi IN sẽ KHÔNG còn màu vàng). Lưu xong, MỌI hợp đồng dùng nội dung này.</div></div>
-      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--ink-dim)">
-        <span>Cỡ chữ toàn hợp đồng:</span>
-        <button class="btn btn-icon" style="font-size:14px" onclick="_mmFsAdjust(-5)" title="Nhỏ hơn">A−</button>
-        <span id="mmFsVal" style="min-width:46px;text-align:center;font-weight:600">${Math.round((window._mmEditScale||1)*100)}%</span>
-        <button class="btn btn-icon" style="font-size:14px" onclick="_mmFsAdjust(5)" title="Lớn hơn">A+</button>
+      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--ink-dim)">
+        <span><b>Bôi đen chữ</b> rồi chọn cỡ:</span>
+        <select id="mmFsSel" onchange="_mmApplyFontSize(this.value)" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:12px">
+          <option value="">— pt —</option>
+          ${[8,9,10,11,12,13,14,15,16,18,20,22,24,26,28].map(p=>`<option value="${p}">${p} pt</option>`).join('')}
+        </select>
+        <button class="btn btn-icon" style="font-size:13px" onclick="_mmNudgeSel(-1)" title="Nhỏ 1pt cho đoạn bôi đen">A−</button>
+        <button class="btn btn-icon" style="font-size:13px" onclick="_mmNudgeSel(1)" title="Lớn 1pt cho đoạn bôi đen">A+</button>
+        <span style="opacity:.4">|</span>
+        <span>Toàn bộ:</span>
+        <button class="btn btn-icon" onclick="_mmFsAdjust(-5)" title="Thu nhỏ toàn bộ">−</button>
+        <span id="mmFsVal" style="min-width:42px;text-align:center;font-weight:600">${Math.round((window._mmEditScale||1)*100)}%</span>
+        <button class="btn btn-icon" onclick="_mmFsAdjust(5)" title="Phóng to toàn bộ">+</button>
       </div>
       <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#fff">
         <iframe id="mmEditFrame" style="width:100%;height:58vh;border:0;background:#fff"></iframe>
@@ -14464,6 +14472,33 @@ window._mmEditContent = function(){
       const html=holder.innerHTML, css=styleHolder.innerHTML; holder.remove(); styleHolder.remove(); open(html, css);
     });
   }).catch(err=>{ console.error('[edit] lỗi:', err); toast('❌ Lỗi mở trình sửa: '+(err.message||err),'error'); });
+};
+// Áp cỡ chữ (pt) cho ĐOẠN đang bôi đen trong trình sửa (giống Word)
+window._mmApplyFontSize = function(pt){
+  pt=parseFloat(pt); if(!isFinite(pt)||pt<=0) return;
+  const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument){ return; }
+  const doc=f.contentDocument, win=f.contentWindow;
+  const sel=win.getSelection();
+  if(!sel || !sel.rangeCount || sel.isCollapsed){ toast('Hãy bôi đen đoạn chữ cần chỉnh cỡ','warning'); const s=document.getElementById('mmFsSel'); if(s)s.value=''; return; }
+  try{
+    doc.execCommand('styleWithCSS',false,true);
+    doc.execCommand('fontSize',false,'7');
+    [].slice.call(doc.querySelectorAll('font[size="7"]')).forEach(fn=>{
+      const sp=doc.createElement('span'); sp.style.fontSize=pt+'pt';
+      while(fn.firstChild) sp.appendChild(fn.firstChild);
+      fn.parentNode.replaceChild(sp, fn);
+    });
+  }catch(e){ console.error('[fontsize]',e); }
+  const s=document.getElementById('mmFsSel'); if(s)s.value='';
+};
+window._mmNudgeSel = function(d){
+  const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument) return;
+  const win=f.contentWindow, doc=f.contentDocument;
+  const sel=win.getSelection();
+  if(!sel || !sel.rangeCount || sel.isCollapsed){ toast('Hãy bôi đen đoạn chữ cần chỉnh cỡ','warning'); return; }
+  let node=sel.anchorNode; if(node && node.nodeType===3) node=node.parentElement;
+  let curPt=14; try{ const px=parseFloat(win.getComputedStyle(node).fontSize); if(isFinite(px)) curPt=px*72/96; }catch(_){}
+  _mmApplyFontSize(Math.max(6, Math.round(curPt)+d));
 };
 window._mmFsAdjust = function(d){
   let s=(window._mmEditScale||_mmFontScale())+d/100;
@@ -40696,7 +40731,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v205'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v205'
+window.APP_BUILD = 'v206'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v206'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
