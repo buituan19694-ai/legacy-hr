@@ -14503,12 +14503,14 @@ window._mmUniformAll = function(){
   const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument){ return; }
   const art=f.contentDocument.querySelector('article'); if(!art){ return; }
   const headTable=art.querySelector('table'); // bảng letterhead đầu tiên — giữ nguyên
+  // ĐẶT cỡ + phông thẳng lên mọi phần tử (docx-preview đặt .docx span{11pt, phông A}/.docx p{14pt, phông B} -> phải ghi đè từng cái)
   [].forEach.call(art.querySelectorAll('*'), el=>{
     if(headTable && (el===headTable || headTable.contains(el))) return;
-    if(el.style && el.style.fontSize) el.style.fontSize='';
+    if(el.tagName==='TABLE'||el.tagName==='TR'||el.tagName==='TD'||el.tagName==='TH') return; // giữ bố cục bảng
+    if(el.style){ el.style.fontSize=pt+'pt'; el.style.fontFamily='"Times New Roman", serif'; }
   });
-  art.style.fontSize = pt+'pt'; // cỡ nền cho mọi chữ thường
-  toast('✅ Đã đồng đều toàn bộ chữ nội dung về '+pt+'pt','success');
+  art.style.fontSize = pt+'pt'; art.style.fontFamily='"Times New Roman", serif';
+  toast('✅ Đã đồng đều toàn bộ chữ nội dung về '+pt+'pt (phông Times New Roman)','success');
   try{ _mmFsReadout(); }catch(_){}
 };
 // Áp cỡ chữ (pt) cho ĐOẠN đang bôi đen trong trình sửa (giống Word)
@@ -14521,8 +14523,8 @@ window._mmApplyFontSize = function(pt){
   try{
     const r=sel.getRangeAt(0);
     const frag=r.extractContents();
-    // xoá cỡ chữ của mọi span con để cỡ mới áp được (ô merge cũng to theo)
-    [].slice.call(frag.querySelectorAll('*')).forEach(el=>{ if(el.style) el.style.fontSize=''; });
+    // ĐẶT cỡ mới thẳng lên mọi span con (docx-preview có .docx span{font-size:11pt} sẽ đè nếu chỉ bọc ngoài)
+    [].slice.call(frag.querySelectorAll('*')).forEach(el=>{ if(el.style) el.style.fontSize=pt+'pt'; });
     const sp=doc.createElement('span'); sp.style.fontSize=pt+'pt'; sp.appendChild(frag);
     r.insertNode(sp);
     // chọn lại đúng đoạn vừa chỉnh
@@ -40774,7 +40776,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v212'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v212'
+window.APP_BUILD = 'v214'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v214'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
