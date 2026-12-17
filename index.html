@@ -14433,6 +14433,7 @@ window._mmEditContent = function(){
       +'section.docx{width:auto!important;min-height:0!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
       +'section.docx>article{margin:0!important;display:block!important}'
       +'article>table{width:100%!important;table-layout:fixed!important;float:none!important;margin:0 auto 6pt!important}'
+      +'article>table:first-of-type{width:calc(100% + '+_mg.left+'in + '+_mg.right+'in)!important;table-layout:fixed!important;margin:0 -'+_mg.right+'in 6pt -'+_mg.left+'in!important;max-width:none!important}'
       +'article>table td{word-wrap:break-word;overflow-wrap:break-word;vertical-align:top}'
       +'[contenteditable]:focus{outline:none}'
       +'</style>';
@@ -14807,6 +14808,8 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
     +'section.docx{width:auto!important;min-height:0!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
     +'section.docx>article{margin:0!important;display:block!important;zoom:'+fsc+'}'
     +'article>table{width:100%!important;table-layout:fixed!important;float:none!important;margin:0 auto 6pt!important}'
+    // Letterhead (bảng đầu) căn giữa theo CẢ TRANG: tràn ra bù phần lề 2 bên
+    +'article>table:first-of-type{width:calc(100% + '+mg.left+'in + '+mg.right+'in)!important;table-layout:fixed!important;margin:0 -'+mg.right+'in 6pt -'+mg.left+'in!important;max-width:none!important}'
     +'article>table td{word-wrap:break-word;overflow-wrap:break-word;vertical-align:top}';
   // ---- Phân trang NGAY TRONG APP (font sẵn, đo chính xác) ----
   const measStyle=document.createElement('style');
@@ -40736,7 +40739,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v209'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v209'
+window.APP_BUILD = 'v210'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v210'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
