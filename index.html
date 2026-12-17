@@ -1168,7 +1168,7 @@ const FS_DOC_MAP = {
   config:     ['customFields','rewardTypes','perfReviewTypes','promoTypes','company',
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
-               'contractTemplates','contractDocxTemplate','contractMargins','contractHtmlTemplate','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
+               'contractTemplates','contractDocxTemplate','contractMargins','contractHtmlTemplate','contractFontScale','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
                'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
@@ -14387,6 +14387,7 @@ function _loadPreviewLibs(){
 function _mmGetTemplateB64(){ return (DB.contractDocxTemplate && DB.contractDocxTemplate.length>100) ? DB.contractDocxTemplate : CONTRACT_DOCX_B64; }
 // ==== Cài đặt lề hợp đồng (chung cho mọi HĐ) — đơn vị inch ====
 const _MM_MARGIN_DEFAULT = { top:0.9, right:0.5, bottom:0.7, left:0.9 };
+function _mmFontScale(){ const v=parseFloat(DB.contractFontScale); return (isFinite(v)&&v>=0.5&&v<=2)?v:1; }
 function _mmMargins(){
   const m = DB.contractMargins || {};
   const g = (k)=>{ const v=parseFloat(m[k]); return (isFinite(v)&&v>=0&&v<=3)?v:_MM_MARGIN_DEFAULT[k]; };
@@ -14418,6 +14419,7 @@ function _mmApplyTokens(html, data){
 }
 window._mmEditContent = function(){
   if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được sửa nội dung HĐ','warning'); return; }
+  window._mmEditScale = _mmFontScale();
   const open = (html, css)=>{
     const _mg=_mmMargins(); const _mgStr=_mg.top+'in '+_mg.right+'in '+_mg.bottom+'in '+_mg.left+'in';
     const editCss='<style>'
@@ -14433,9 +14435,15 @@ window._mmEditContent = function(){
     const srcdoc = '<!doctype html><html><head><meta charset="utf-8">'+css+editCss+'</head><body contenteditable="true">'+html+'</body></html>';
     const modal = `
       <div class="modal-head"><div class="modal-title">✏️ Sửa nội dung hợp đồng chung</div>
-      <div class="modal-sub">Sửa chữ trực tiếp. Giữ nguyên các ô màu <b style="background:#fff3b0;padding:0 3px">⟦tên_trường⟧</b> — đó là chỗ tự điền dữ liệu nhân viên. Lưu xong, MỌI hợp đồng dùng nội dung này.</div></div>
+      <div class="modal-sub">Sửa chữ trực tiếp. Giữ nguyên các ô màu <b style="background:#fff3b0;padding:0 3px">⟦tên_trường⟧</b> — chỗ tự điền dữ liệu nhân viên (khi IN sẽ KHÔNG còn màu vàng). Lưu xong, MỌI hợp đồng dùng nội dung này.</div></div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:12px;color:var(--ink-dim)">
+        <span>Cỡ chữ toàn hợp đồng:</span>
+        <button class="btn btn-icon" style="font-size:14px" onclick="_mmFsAdjust(-5)" title="Nhỏ hơn">A−</button>
+        <span id="mmFsVal" style="min-width:46px;text-align:center;font-weight:600">${Math.round((window._mmEditScale||1)*100)}%</span>
+        <button class="btn btn-icon" style="font-size:14px" onclick="_mmFsAdjust(5)" title="Lớn hơn">A+</button>
+      </div>
       <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#fff">
-        <iframe id="mmEditFrame" style="width:100%;height:60vh;border:0;background:#fff"></iframe>
+        <iframe id="mmEditFrame" style="width:100%;height:58vh;border:0;background:#fff"></iframe>
       </div>
       <div class="modal-actions" style="display:flex;gap:8px;justify-content:flex-end;margin-top:12px">
         <button class="btn" onclick="_renderMMBack()">← Quay lại</button>
@@ -14443,7 +14451,7 @@ window._mmEditContent = function(){
         <button class="btn btn-primary" onclick="_mmSaveContent()">💾 Lưu nội dung cho mọi HĐ</button>
       </div>`;
     openModalWide(modal);
-    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body) d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); }catch(_){}}; f.onload=hi; } }, 30);
+    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; } }catch(_){}}; f.onload=hi; } }, 30);
   };
   // Nếu đã có mẫu đã sửa -> mở lại để sửa tiếp; chưa có -> dựng từ mẫu gốc với dấu giữ chỗ
   if(DB.contractHtmlTemplate && DB.contractHtmlTemplate.html){ open(DB.contractHtmlTemplate.html, DB.contractHtmlTemplate.css||''); return; }
@@ -14457,14 +14465,25 @@ window._mmEditContent = function(){
     });
   }).catch(err=>{ console.error('[edit] lỗi:', err); toast('❌ Lỗi mở trình sửa: '+(err.message||err),'error'); });
 };
+window._mmFsAdjust = function(d){
+  let s=(window._mmEditScale||_mmFontScale())+d/100;
+  s=Math.max(0.6, Math.min(1.6, Math.round(s*100)/100));
+  window._mmEditScale=s;
+  const f=document.getElementById('mmEditFrame');
+  try{ const art=f&&f.contentDocument&&f.contentDocument.querySelector('article'); if(art) art.style.zoom=s; }catch(_){}
+  const v=document.getElementById('mmFsVal'); if(v) v.textContent=Math.round(s*100)+'%';
+};
 window._mmSaveContent = function(){
   if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
   const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument){ toast('Không đọc được nội dung','error'); return; }
   let html=f.contentDocument.body.innerHTML;
   html=html.replace(/<span style="background:#fff3b0">(⟦[^⟧]*⟧)<\/span>/g,'$1'); // gỡ highlight, giữ dấu giữ chỗ
+  // gỡ zoom khỏi article trong html lưu (zoom áp qua cỡ chữ chung lúc in)
+  html=html.replace(/(<article[^>]*style="[^"]*?)zoom:[^;"]*;?/i,'$1');
   DB.contractHtmlTemplate = { html: html, css: window._mmEditCss||'' };
-  try{ saveData(['contractHtmlTemplate']); }catch(_){}
-  toast('✅ Đã lưu nội dung HĐ (áp dụng cho mọi hợp đồng)','success');
+  DB.contractFontScale = window._mmEditScale||1;
+  try{ saveData(['contractHtmlTemplate','contractFontScale']); }catch(_){}
+  toast('✅ Đã lưu nội dung + cỡ chữ (áp dụng cho mọi hợp đồng)','success');
   _renderMMBack();
 };
 window._mmResetContent = function(){
@@ -14617,7 +14636,7 @@ function _renderMMModal(){
         ${fld('Ngày ký HĐ','mm_ngayKy', iso(s.ngayKy),'date')}
         ${fld('Ngày bắt đầu','mm_ngayBatDau', iso(s.ngayBatDau),'date')}
         ${fld('Ngày kết thúc','mm_ngayKetThuc', iso(s.ngayKetThuc),'date')}
-        ${fld('Nơi làm việc','mm_noiLamViec', cd.jobLocation||'Quảng Ninh')}
+        ${fld('Nơi làm việc','mm_noiLamViec', (()=>{ const loc=cd.jobLocation||''; const title=(emp.roleVN||cd.positionVn||emp.role||''); return (loc && loc!==title) ? loc : 'Quảng Ninh'; })())}
       </div>
       <div style="font-size:11px;font-weight:700;color:var(--accent);margin:12px 0 6px;letter-spacing:.04em">② THÔNG TIN NHÂN VIÊN</div>
       <div class="form-grid" style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
@@ -14741,11 +14760,12 @@ function _mmFillTemplate(data){
 // Mở cửa sổ in — TỰ phân trang A4 trong app + tự đánh số "n | Page" (không cần đầu/chân trang của Chrome)
 function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
   const mg=_mmMargins(); const padStr=mg.top+'in '+mg.right+'in '+mg.bottom+'in '+mg.left+'in';
+  const fsc=_mmFontScale();
   const coreCss=''
     +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
     +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
     +'section.docx{width:auto!important;min-height:0!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
-    +'section.docx>article{margin:0!important;display:block!important}'
+    +'section.docx>article{margin:0!important;display:block!important;zoom:'+fsc+'}'
     +'article>table{width:auto!important;table-layout:auto!important;float:none!important;margin:0 auto 6pt!important;max-width:100%!important}'
     +'article>table td{word-wrap:break-word;overflow-wrap:break-word}';
   // ---- Phân trang NGAY TRONG APP (font sẵn, đo chính xác) ----
@@ -14766,6 +14786,8 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
   for(let i=0;i<kids.length;i++){ const el=kids[i]; art.appendChild(el); if(art.offsetHeight>limit && art.children.length>1){ art.removeChild(el); page=mk(); art=page._art; art.appendChild(el); } }
   const pages=[].slice.call(stage.querySelectorAll('.mmpg'));
   pages.forEach((p,idx)=>{ const f=document.createElement('div'); f.className='mmfoot'; f.style.cssText='left:'+mg.left+'in;right:'+mg.right+'in;bottom:'+(mg.bottom/2)+'in'; f.textContent=(idx+1)+' | Page'; p.appendChild(f); });
+  // Đánh dấu các ô highlight VÀNG (field từ Word) để IN thì bỏ vàng, còn xem trước vẫn vàng
+  stage.querySelectorAll('[style*="background-color: yellow"],[style*="background-color:yellow"]').forEach(el=>el.classList.add('mm-hl'));
   const pagesHtml=stage.innerHTML; stage.remove(); measStyle.remove();
   // ---- Mở cửa sổ in với các trang đã chia sẵn ----
   const win=window.open('','_blank');
@@ -14778,7 +14800,7 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
     +'.mmpg:last-child{page-break-after:auto}'
     +'.mmfoot{position:absolute;text-align:right;font-size:10pt;color:#7f7f7f;letter-spacing:.5px;border-top:1px solid #d9d9d9;padding-top:3px;font-family:"Times New Roman",serif}'
     +'@media screen{body{background:#e9e9e9;padding:16px 0}.mmpg{margin:12px auto;box-shadow:0 1px 10px rgba(0,0,0,.25)}}'
-    +'@media print{.mmpg{box-shadow:none!important;margin:0!important}}'
+    +'@media print{.mmpg{box-shadow:none!important;margin:0!important}.mm-hl{background-color:transparent!important}}'
     +'</style>';
   win.document.open();
   win.document.write('<!doctype html><html><head><meta charset="utf-8"><title>HĐLĐ '+_noAccent(empName||'')+'</title>'+stylesCss+pageCss+'</head><body>'+pagesHtml+'</body></html>');
@@ -40674,7 +40696,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v203'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v203'
+window.APP_BUILD = 'v205'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v205'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
