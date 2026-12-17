@@ -13683,7 +13683,7 @@ function renderContracts(main){
         <div class="page-sub">${_ctrRestricted ? 'Xem CBNV bộ phận bạn sắp hết hạn hợp đồng' : `Quản lý HĐ của ${totalActive} CBNV đang làm · Tổng ${DB.contracts.length} bản ghi (kể cả lịch sử)`}</div>
       </div>
       <div class="topbar-actions">
-        <button class="btn" onclick="_mmOpenPicker()" title="Tìm 1 CBNV bất kỳ và in lại hợp đồng (backup khi thất lạc bản giấy)">🖨️ In hợp đồng</button>
+        ${(typeof window.isAdmin==='function' && window.isAdmin()) ? `<button class="btn" onclick="_mmOpenPicker()" title="Tìm 1 CBNV bất kỳ và in lại hợp đồng (backup khi thất lạc bản giấy)">🖨️ In hợp đồng</button>` : ''}
         ${(typeof window.isAdmin==='function' && window.isAdmin()) ? `<button class="btn" onclick="_mmOpenSettings()" title="Sửa nội dung mẫu hợp đồng và lề in — áp dụng cho mọi HĐ">⚙️ Mẫu hợp đồng</button>` : ''}
         ${_ctrRestricted ? '' : `
         <button class="btn" onclick="exportContractExcel()">${ICONS.download} Xuất Excel</button>
@@ -14650,6 +14650,7 @@ function _mmCalcEnd(type, startIso){
 
 // In hợp đồng cho bất kỳ CBNV nào (backup) — tìm theo tên/mã rồi mở bảng tạo HĐ
 window._mmOpenPicker = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin được in hợp đồng','warning'); return; }
   if(typeof openEmpPicker !== 'function'){ toast('Không mở được danh sách nhân viên','error'); return; }
   openEmpPicker(null, 'Tìm CBNV theo tên hoặc mã để in lại hợp đồng', function(empId){ generateContract(empId); });
 };
@@ -40776,7 +40777,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v214'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v214'
+window.APP_BUILD = 'v215'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v215'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
