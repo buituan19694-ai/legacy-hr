@@ -1168,7 +1168,7 @@ const FS_DOC_MAP = {
   config:     ['customFields','rewardTypes','perfReviewTypes','promoTypes','company',
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
-               'contractTemplates','contractDocxTemplate','contractMargins','contractHtmlTemplate','contractFontScale','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
+               'contractTemplates','contractDocxTemplate','contractMargins','contractHtmlTemplate','contractFontScale','contractBaseFontPt','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
                'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
@@ -14388,6 +14388,8 @@ function _mmGetTemplateB64(){ return (DB.contractDocxTemplate && DB.contractDocx
 // ==== Cài đặt lề hợp đồng (chung cho mọi HĐ) — đơn vị inch ====
 const _MM_MARGIN_DEFAULT = { top:0.9, right:0.5, bottom:0.7, left:0.9 };
 function _mmFontScale(){ const v=parseFloat(DB.contractFontScale); return (isFinite(v)&&v>=0.5&&v<=2)?v:1; }
+// Cỡ chữ chuẩn (pt) ép cho TOÀN BỘ chữ nội dung lúc in — đảm bảo đồng đều. 0 = không ép (giữ cỡ gốc)
+function _mmBaseFontPt(){ const v=parseFloat(DB.contractBaseFontPt); if(DB.contractBaseFontPt===0||DB.contractBaseFontPt==='0') return 0; return (isFinite(v)&&v>=6&&v<=30)?v:13; }
 function _mmMargins(){
   const m = DB.contractMargins || {};
   const g = (k)=>{ const v=parseFloat(m[k]); return (isFinite(v)&&v>=0&&v<=3)?v:_MM_MARGIN_DEFAULT[k]; };
@@ -14401,6 +14403,15 @@ window._mmSaveMargins = function(){
   DB.contractMargins = m;
   try{ saveData(['contractMargins']); }catch(_){}
   toast('✅ Đã lưu lề HĐ (áp dụng cho mọi hợp đồng)','success');
+};
+window._mmSaveBaseFont = function(){
+  if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
+  const el=document.getElementById('mm_basePt'); const raw=el?String(el.value).trim():'';
+  let v=parseFloat(raw);
+  if(raw===''||raw==='0'){ v=0; } else if(!isFinite(v)||v<6||v>30){ toast('Cỡ chữ hợp lệ 6–30pt (hoặc 0 = giữ gốc)','warning'); return; }
+  DB.contractBaseFontPt=v;
+  try{ saveData(['contractBaseFontPt']); }catch(_){}
+  toast(v? ('✅ Đã đặt cỡ chữ chuẩn '+v+'pt cho mọi HĐ') : '✅ Giữ cỡ chữ gốc của mẫu','success');
 };
 window._mmResetMargins = function(){
   if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
@@ -14607,6 +14618,13 @@ window._mmOpenSettings = function(){
         <div style="display:flex;gap:8px;flex-wrap:wrap">
           <button class="btn btn-primary" style="font-size:12px" onclick="_mmEditContent()">✏️ Sửa nội dung hợp đồng</button>
           ${edited?`<button class="btn" style="font-size:12px" onclick="_mmResetContent()">↩️ Dùng lại mẫu gốc</button>`:''}
+        </div>
+      </div>
+      <div style="padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elev);margin-bottom:14px">
+        <div style="font-size:12px;color:var(--ink-dim);margin-bottom:8px">🔤 <b>Cỡ chữ chuẩn toàn hợp đồng</b> (pt). Khi in, TẤT CẢ chữ nội dung sẽ về đúng cỡ này cho đồng đều (trừ phần tiêu đề công ty). Để trống/0 = giữ cỡ gốc của mẫu.</div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <div class="field" style="max-width:140px">${fld('Cỡ chữ (pt)','mm_basePt', _mmBaseFontPt())}</div>
+          <button class="btn btn-primary" style="font-size:12px" onclick="_mmSaveBaseFont()">💾 Lưu cỡ chữ</button>
         </div>
       </div>
       <div style="padding:12px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elev)">
@@ -14876,6 +14894,17 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
   const art0=src.querySelector('article');
   const baseFs = (art0 && art0.style && art0.style.fontSize) ? art0.style.fontSize : ''; // cỡ chữ "đồng đều" nếu có
   const kids = art0 ? [].slice.call(art0.children) : [].slice.call((src.querySelector('section.docx')||src).children);
+  // Ép cỡ chữ chuẩn + phông đồng đều cho TOÀN BỘ nội dung (trừ letterhead đầu trang) — bản in luôn đều
+  (function(){
+    const basePt=_mmBaseFontPt(); if(!basePt) return;
+    const isTbl=t=>/^(TABLE|TR|TD|TH|COL|COLGROUP)$/.test(t);
+    const norm=el=>{ if(el&&el.style){ el.style.fontSize=basePt+'pt'; el.style.fontFamily='"Times New Roman", serif'; el.style.minHeight=''; el.style.lineHeight=''; } };
+    kids.forEach((kid,idx)=>{
+      if(idx===0 && kid.tagName==='TABLE') return; // letterhead giữ nguyên
+      if(!isTbl(kid.tagName)) norm(kid);
+      [].forEach.call(kid.querySelectorAll('*'), el=>{ if(isTbl(el.tagName)) return; norm(el); });
+    });
+  })();
   const stage=document.createElement('div'); stage.style.cssText='position:fixed;left:-99999px;top:0'; document.body.appendChild(stage);
   const mk=()=>{ const p=document.createElement('div'); p.className='mmpg';
     const w=document.createElement('div'); w.className='docx-wrapper';
@@ -40800,7 +40829,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v217'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v217'
+window.APP_BUILD = 'v218'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v218'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
