@@ -14413,6 +14413,13 @@ window._mmResetMargins = function(){
 // Dùng "dấu giữ chỗ" ⟦key⟧ cho mọi token để sau khi sửa nội dung, dữ liệu nhân viên vẫn tự điền được.
 const _MM_TOKEN_KEYS = ['maNV','namHD','ngayKy','thangKy','namKy','ngayKyFull','hoTen','hoTenEn','ngaySinh','diaChi','diaChiEn','soCCCD','ngayCapCCCD','noiCapCCCD','noiCapCCCDEn','loaiHD','loaiHDEn','ngayBD','thangBD','namBD','namBDsuf','ngayBatDauFull','ngayKT','thangKT','namKT','ngayKetThucFull','noiLamViec','noiLamViecEn','chucDanhEn','chucDanhVn','capNhanSu','congThang','luongCB','luongBoSung','luongTong','gioiTinh','soDienThoai','email','quocTich','danToc','tonGiao','boPhan','chucDanh','soBHXH','maSoThue','hocVan','noiDaoTao','chuyenNganh','diaChiGoc','diaChiGocEn','taiKhoanBIDV','chiNhanhBIDV','taiKhoanVCB','chiNhanhVCB','tinhTrangHonNhan','tenCongTy','tenCongTyEn','ngayHienTai'];
 function _mmSentinelData(){ const o={}; _MM_TOKEN_KEYS.forEach(k=>o[k]='⟦'+k+'⟧'); return o; }
+// Bỏ các đoạn chỉ có mỗi 1 dấu gạch (dòng trống thừa trong mẫu Word)
+function _mmStripDashLines(container){
+  try{ [].slice.call(container.querySelectorAll('p,li')).forEach(el=>{
+    const t=(el.textContent||'').replace(/[\s\u00A0]+/g,'');
+    if(t==='-'||t==='–'||t==='—'){ if(el.parentNode) el.parentNode.removeChild(el); }
+  }); }catch(_){}
+}
 function _mmApplyTokens(html, data){
   let h=html;
   // Nâng cấp mẫu cũ (lưu trước khi có noiLamViecEn): occurrence THỨ 2 của ⟦noiLamViec⟧ = dòng tiếng Anh -> ⟦noiLamViecEn⟧
@@ -14467,7 +14474,7 @@ window._mmEditContent = function(){
         <button class="btn btn-primary" onclick="_mmSaveContent()">💾 Lưu nội dung cho mọi HĐ</button>
       </div>`;
     openModalWide(modal);
-    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; d.addEventListener('selectionchange', _mmFsReadout); d.addEventListener('mouseup', _mmFsReadout); d.addEventListener('keyup', _mmFsReadout); } }catch(_){}}; f.onload=hi; } }, 30);
+    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); _mmStripDashLines(d.body); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; d.addEventListener('selectionchange', _mmFsReadout); d.addEventListener('mouseup', _mmFsReadout); d.addEventListener('keyup', _mmFsReadout); } }catch(_){}}; f.onload=hi; } }, 30);
   };
   // Nếu đã có mẫu đã sửa -> mở lại để sửa tiếp; chưa có -> dựng từ mẫu gốc với dấu giữ chỗ
   if(DB.contractHtmlTemplate && DB.contractHtmlTemplate.html){ open(DB.contractHtmlTemplate.html, DB.contractHtmlTemplate.css||''); return; }
@@ -14851,7 +14858,7 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
   const measStyle=document.createElement('style');
   measStyle.textContent=stylesCss+coreCss+'.mmpg{position:relative;width:210mm;height:297mm;box-sizing:border-box;overflow:hidden;background:#fff;padding:'+padStr+'}';
   document.head.appendChild(measStyle);
-  const src=document.createElement('div'); src.innerHTML=contentHtml;
+  const src=document.createElement('div'); src.innerHTML=contentHtml; _mmStripDashLines(src);
   const art0=src.querySelector('article');
   const baseFs = (art0 && art0.style && art0.style.fontSize) ? art0.style.fontSize : ''; // cỡ chữ "đồng đều" nếu có
   const kids = art0 ? [].slice.call(art0.children) : [].slice.call((src.querySelector('section.docx')||src).children);
@@ -40779,7 +40786,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v216'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v216'
+window.APP_BUILD = 'v217'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v217'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
