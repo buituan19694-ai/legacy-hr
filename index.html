@@ -14414,7 +14414,10 @@ window._mmResetMargins = function(){
 const _MM_TOKEN_KEYS = ['maNV','namHD','ngayKy','thangKy','namKy','ngayKyFull','hoTen','hoTenEn','ngaySinh','diaChi','diaChiEn','soCCCD','ngayCapCCCD','noiCapCCCD','noiCapCCCDEn','loaiHD','loaiHDEn','ngayBD','thangBD','namBD','namBDsuf','ngayBatDauFull','ngayKT','thangKT','namKT','ngayKetThucFull','noiLamViec','noiLamViecEn','chucDanhEn','chucDanhVn','capNhanSu','congThang','luongCB','luongBoSung','luongTong','gioiTinh','soDienThoai','email','quocTich','danToc','tonGiao','boPhan','chucDanh','soBHXH','maSoThue','hocVan','noiDaoTao','chuyenNganh','diaChiGoc','diaChiGocEn','taiKhoanBIDV','chiNhanhBIDV','taiKhoanVCB','chiNhanhVCB','tinhTrangHonNhan','tenCongTy','tenCongTyEn','ngayHienTai'];
 function _mmSentinelData(){ const o={}; _MM_TOKEN_KEYS.forEach(k=>o[k]='⟦'+k+'⟧'); return o; }
 function _mmApplyTokens(html, data){
-  let h=html; Object.keys(data).forEach(k=>{ h=h.split('⟦'+k+'⟧').join(escapeHtml(String(data[k]==null?'':data[k]))); });
+  let h=html;
+  // Nâng cấp mẫu cũ (lưu trước khi có noiLamViecEn): occurrence THỨ 2 của ⟦noiLamViec⟧ = dòng tiếng Anh -> ⟦noiLamViecEn⟧
+  { const t='⟦noiLamViec⟧'; const i1=h.indexOf(t); if(i1>=0){ const i2=h.indexOf(t, i1+t.length); if(i2>=0){ h=h.slice(0,i2)+'⟦noiLamViecEn⟧'+h.slice(i2+t.length); } } }
+  Object.keys(data).forEach(k=>{ h=h.split('⟦'+k+'⟧').join(escapeHtml(String(data[k]==null?'':data[k]))); });
   return h.replace(/⟦[^⟧]*⟧/g,''); // xoá dấu giữ chỗ còn sót
 }
 window._mmEditContent = function(){
@@ -14481,14 +14484,15 @@ window._mmApplyFontSize = function(pt){
   const sel=win.getSelection();
   if(!sel || !sel.rangeCount || sel.isCollapsed){ toast('Hãy bôi đen đoạn chữ cần chỉnh cỡ','warning'); const s=document.getElementById('mmFsSel'); if(s)s.value=''; return; }
   try{
-    doc.execCommand('styleWithCSS',false,true);
-    doc.execCommand('fontSize',false,'7');
-    [].slice.call(doc.querySelectorAll('font[size="7"]')).forEach(fn=>{
-      const sp=doc.createElement('span'); sp.style.fontSize=pt+'pt';
-      while(fn.firstChild) sp.appendChild(fn.firstChild);
-      fn.parentNode.replaceChild(sp, fn);
-    });
-  }catch(e){ console.error('[fontsize]',e); }
+    const r=sel.getRangeAt(0);
+    const frag=r.extractContents();
+    // xoá cỡ chữ của mọi span con để cỡ mới áp được (ô merge cũng to theo)
+    [].slice.call(frag.querySelectorAll('*')).forEach(el=>{ if(el.style) el.style.fontSize=''; });
+    const sp=doc.createElement('span'); sp.style.fontSize=pt+'pt'; sp.appendChild(frag);
+    r.insertNode(sp);
+    // chọn lại đúng đoạn vừa chỉnh
+    sel.removeAllRanges(); const nr=doc.createRange(); nr.selectNodeContents(sp); sel.addRange(nr);
+  }catch(e){ console.error('[fontsize]',e); toast('Không áp được cỡ chữ — thử bôi đen trong 1 dòng','warning'); }
   const s=document.getElementById('mmFsSel'); if(s)s.value='';
 };
 window._mmNudgeSel = function(d){
@@ -40731,7 +40735,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v206'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v206'
+window.APP_BUILD = 'v208'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v208'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
