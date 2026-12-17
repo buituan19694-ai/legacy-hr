@@ -14442,7 +14442,9 @@ window._mmEditContent = function(){
       <div class="modal-head"><div class="modal-title">✏️ Sửa nội dung hợp đồng chung</div>
       <div class="modal-sub">Sửa chữ trực tiếp. Giữ nguyên các ô màu <b style="background:#fff3b0;padding:0 3px">⟦tên_trường⟧</b> — chỗ tự điền dữ liệu nhân viên (khi IN sẽ KHÔNG còn màu vàng). Lưu xong, MỌI hợp đồng dùng nội dung này.</div></div>
       <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;font-size:12px;color:var(--ink-dim)">
-        <span><b>Bôi đen chữ</b> rồi chọn cỡ:</span>
+        <span><b>Bôi đen chữ</b> → cỡ hiện tại:</span>
+        <span id="mmFsCur" style="min-width:48px;text-align:center;font-weight:700;color:var(--accent);background:var(--bg-elev);border:1px solid var(--border);border-radius:6px;padding:4px 6px">— pt</span>
+        <span>đổi sang:</span>
         <select id="mmFsSel" onchange="_mmApplyFontSize(this.value)" style="padding:5px 8px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:12px">
           <option value="">— pt —</option>
           ${[8,9,10,11,12,13,14,15,16,18,20,22,24,26,28].map(p=>`<option value="${p}">${p} pt</option>`).join('')}
@@ -14464,7 +14466,7 @@ window._mmEditContent = function(){
         <button class="btn btn-primary" onclick="_mmSaveContent()">💾 Lưu nội dung cho mọi HĐ</button>
       </div>`;
     openModalWide(modal);
-    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; } }catch(_){}}; f.onload=hi; } }, 30);
+    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; d.addEventListener('selectionchange', _mmFsReadout); d.addEventListener('mouseup', _mmFsReadout); d.addEventListener('keyup', _mmFsReadout); } }catch(_){}}; f.onload=hi; } }, 30);
   };
   // Nếu đã có mẫu đã sửa -> mở lại để sửa tiếp; chưa có -> dựng từ mẫu gốc với dấu giữ chỗ
   if(DB.contractHtmlTemplate && DB.contractHtmlTemplate.html){ open(DB.contractHtmlTemplate.html, DB.contractHtmlTemplate.css||''); return; }
@@ -14477,6 +14479,20 @@ window._mmEditContent = function(){
       const html=holder.innerHTML, css=styleHolder.innerHTML; holder.remove(); styleHolder.remove(); open(html, css);
     });
   }).catch(err=>{ console.error('[edit] lỗi:', err); toast('❌ Lỗi mở trình sửa: '+(err.message||err),'error'); });
+};
+// Đọc cỡ chữ (pt) tại vị trí con trỏ/đoạn bôi đen và hiển thị lên "cỡ hiện tại"
+window._mmFsReadout = function(){
+  const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument) return;
+  const win=f.contentWindow, doc=f.contentDocument;
+  const sel=win.getSelection(); if(!sel||!sel.rangeCount) return;
+  let node=sel.anchorNode; if(node&&node.nodeType===3) node=node.parentElement;
+  if(!node||!node.nodeType) return;
+  let px=0; try{ px=parseFloat(win.getComputedStyle(node).fontSize); }catch(_){}
+  if(!px) return;
+  const scale=window._mmEditScale||1;
+  const pt=Math.round(px/scale*72/96);
+  const cur=document.getElementById('mmFsCur'); if(cur) cur.textContent=pt+' pt';
+  const selEl=document.getElementById('mmFsSel'); if(selEl){ const has=[].some.call(selEl.options,o=>o.value===String(pt)); selEl.value=has?String(pt):''; }
 };
 // Áp cỡ chữ (pt) cho ĐOẠN đang bôi đen trong trình sửa (giống Word)
 window._mmApplyFontSize = function(pt){
@@ -14495,7 +14511,7 @@ window._mmApplyFontSize = function(pt){
     // chọn lại đúng đoạn vừa chỉnh
     sel.removeAllRanges(); const nr=doc.createRange(); nr.selectNodeContents(sp); sel.addRange(nr);
   }catch(e){ console.error('[fontsize]',e); toast('Không áp được cỡ chữ — thử bôi đen trong 1 dòng','warning'); }
-  const s=document.getElementById('mmFsSel'); if(s)s.value='';
+  try{ _mmFsReadout(); }catch(_){}
 };
 window._mmNudgeSel = function(d){
   const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument) return;
@@ -40739,7 +40755,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v210'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v210'
+window.APP_BUILD = 'v211'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v211'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
