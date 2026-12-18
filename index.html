@@ -1165,10 +1165,12 @@ const FS_DOC_MAP = {
   resign:     ['resignations'],
   jobs:       ['jobs'],
   blacklist:  ['manualBlacklist','blacklistConfig','blacklistReasons','candRequiredFields'],
+  // Mẫu HĐ (nội dung HTML + file .docx) khá lớn -> để DOC RIÊNG tránh làm doc config vượt 1MB
+  contracttpl: ['contractHtmlTemplate','contractDocxTemplate'],
   config:     ['customFields','rewardTypes','perfReviewTypes','promoTypes','company',
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
-               'contractTemplates','contractDocxTemplate','contractMargins','contractHtmlTemplate','contractFontScale','contractBaseFontPt','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
+               'contractTemplates','contractMargins','contractFontScale','contractBaseFontPt','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
                'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
@@ -40820,7 +40822,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v219'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v219'
+window.APP_BUILD = 'v220'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v220'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
