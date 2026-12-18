@@ -14885,7 +14885,9 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
     +'article>table{width:100%!important;table-layout:fixed!important;float:none!important;margin:0 auto 6pt!important}'
     // Letterhead (bảng đầu) căn giữa theo CẢ TRANG: tràn ra bù phần lề 2 bên
     +'article>table:first-of-type{width:calc(100% + '+mg.left+'in + '+mg.right+'in)!important;table-layout:fixed!important;margin:0 -'+mg.right+'in 6pt -'+mg.left+'in!important;max-width:none!important}'
-    +'article>table td{word-wrap:break-word;overflow-wrap:break-word;vertical-align:top}';
+    +'article>table td{word-wrap:break-word;overflow-wrap:break-word;vertical-align:top}'
+    // Ép cỡ chữ chuẩn + phông đồng đều cho các ĐOẠN nội dung (p trực tiếp trong article) — KHÔNG đụng letterhead/line-height
+    +( _mmBaseFontPt() ? ('section.docx>article>p, section.docx>article>p *{font-size:'+_mmBaseFontPt()+'pt!important;font-family:"Times New Roman",serif!important}') : '' );
   // ---- Phân trang NGAY TRONG APP (font sẵn, đo chính xác) ----
   const measStyle=document.createElement('style');
   measStyle.textContent=stylesCss+coreCss+'.mmpg{position:relative;width:210mm;height:297mm;box-sizing:border-box;overflow:hidden;background:#fff;padding:'+padStr+'}';
@@ -14894,17 +14896,6 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
   const art0=src.querySelector('article');
   const baseFs = (art0 && art0.style && art0.style.fontSize) ? art0.style.fontSize : ''; // cỡ chữ "đồng đều" nếu có
   const kids = art0 ? [].slice.call(art0.children) : [].slice.call((src.querySelector('section.docx')||src).children);
-  // Ép cỡ chữ chuẩn + phông đồng đều cho TOÀN BỘ nội dung (trừ letterhead đầu trang) — bản in luôn đều
-  (function(){
-    const basePt=_mmBaseFontPt(); if(!basePt) return;
-    const isTbl=t=>/^(TABLE|TR|TD|TH|COL|COLGROUP)$/.test(t);
-    const norm=el=>{ if(el&&el.style){ el.style.fontSize=basePt+'pt'; el.style.fontFamily='"Times New Roman", serif'; el.style.minHeight=''; el.style.lineHeight=''; } };
-    kids.forEach((kid,idx)=>{
-      if(idx===0 && kid.tagName==='TABLE') return; // letterhead giữ nguyên
-      if(!isTbl(kid.tagName)) norm(kid);
-      [].forEach.call(kid.querySelectorAll('*'), el=>{ if(isTbl(el.tagName)) return; norm(el); });
-    });
-  })();
   const stage=document.createElement('div'); stage.style.cssText='position:fixed;left:-99999px;top:0'; document.body.appendChild(stage);
   const mk=()=>{ const p=document.createElement('div'); p.className='mmpg';
     const w=document.createElement('div'); w.className='docx-wrapper';
@@ -40829,7 +40820,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v218'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v218'
+window.APP_BUILD = 'v219'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v219'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
