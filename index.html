@@ -1993,6 +1993,22 @@ window._dedupeShiftCodes = function(arr){
   return result;
 };
 
+// Kiểm tra dung lượng mọi doc Firestore (gõ _checkDocSizes() trong Console). Cảnh báo doc gần/quá 1MB.
+window._checkDocSizes = function(verbose=true){
+  const rows=[]; let anyBig=false;
+  Object.keys(FS_DOC_MAP).forEach(docId=>{
+    const payload={};
+    FS_DOC_MAP[docId].forEach(k=>{ if(DB[k]!==undefined) payload[k]=DB[k]; });
+    let bytes=0; try{ bytes=new Blob([JSON.stringify(payload)]).size; }catch(_){ bytes=JSON.stringify(payload).length; }
+    const kb=Math.round(bytes/1024);
+    rows.push({doc:docId, KB:kb, 'phần trăm 1MB': Math.round(bytes/1048576*100)+'%'});
+    if(bytes>750000){ anyBig=true; if(typeof toast==='function') toast((bytes>950000?'🚫 ':'⚠️ ')+'Mục "'+docId+'" '+kb+'KB '+(bytes>950000?'(VƯỢT ~1MB!)':'(gần 1MB)'),'warning',9000); }
+  });
+  rows.sort((a,b)=>b.KB-a.KB);
+  if(verbose && console.table) console.table(rows);
+  if(!anyBig && typeof toast==='function') toast('✅ Tất cả mục đều dưới ngưỡng an toàn (<750KB)','success',5000);
+  return rows;
+};
 function saveData(changedKeys=null){
   // 🚨 CRITICAL GUARD: chống bug "1-2 ngày data rollback"
   // Nếu cold-load CHƯA HOÀN THÀNH, DB local có thể chưa đầy đủ
@@ -2164,6 +2180,18 @@ function saveData(changedKeys=null){
             }
           });
       };
+      // 🚨 CHỐT CHẶN 1MB: đo dung lượng doc trước khi ghi — tránh "ghi thất bại âm thầm" do vượt giới hạn Firestore
+      try{
+        const _sz = new Blob([JSON.stringify(payload)]).size; // bytes (UTF-8)
+        if(_sz > 950000){
+          console.error('[saveData] 🚫 Doc "'+docId+'" quá lớn: '+Math.round(_sz/1024)+'KB (> giới hạn ~1MB) — KHÔNG ghi để tránh mất dữ liệu.');
+          if(typeof toast==='function') toast('🚫 Mục "'+docId+'" quá lớn ('+Math.round(_sz/1024)+'KB) — vượt giới hạn 1MB của Firestore nên CHƯA lưu được. Hãy giảm bớt nội dung/ảnh trong mục này.', 'error', 20000);
+          return; // bỏ qua doc này, các doc khác vẫn ghi bình thường
+        } else if(_sz > 750000){
+          console.warn('[saveData] ⚠️ Doc "'+docId+'" đang lớn: '+Math.round(_sz/1024)+'KB — gần giới hạn 1MB.');
+          if(typeof toast==='function') toast('⚠️ Mục "'+docId+'" đang khá lớn ('+Math.round(_sz/1024)+'KB), gần giới hạn 1MB. Nên giảm bớt để an toàn.', 'warning', 8000);
+        }
+      }catch(_){}
       _saveDynWithRetry();
     });
 
@@ -14487,10 +14515,7 @@ window._mmEditContent = function(){
         <button class="btn btn-icon" style="font-size:13px" onclick="_mmNudgeSel(1)" title="Lớn 1pt cho đoạn bôi đen">A+</button>
         <button class="btn" style="font-size:12px" onclick="_mmUniformAll()" title="Đặt TẤT CẢ chữ nội dung về đúng cỡ của chỗ con trỏ đang đứng (trừ phần tiêu đề công ty)">⇅ Đồng đều toàn bộ về cỡ này</button>
         <span style="opacity:.4">|</span>
-        <span>Phóng to toàn bộ:</span>
-        <button class="btn btn-icon" onclick="_mmFsAdjust(-5)" title="Thu nhỏ toàn bộ">−</button>
-        <span id="mmFsVal" style="min-width:42px;text-align:center;font-weight:600">${Math.round((window._mmEditScale||1)*100)}%</span>
-        <button class="btn btn-icon" onclick="_mmFsAdjust(5)" title="Phóng to toàn bộ">+</button>
+        <span style="font-size:11px;color:var(--ink-muted)">Chỉnh cỡ chữ chung cả HĐ ở ⚙️ "Cỡ chữ chuẩn"</span>
       </div>
       <div style="border:1px solid var(--border);border-radius:8px;overflow:hidden;background:#fff">
         <iframe id="mmEditFrame" style="width:100%;height:58vh;border:0;background:#fff"></iframe>
@@ -14501,7 +14526,7 @@ window._mmEditContent = function(){
         <button class="btn btn-primary" onclick="_mmSaveContent()">💾 Lưu nội dung cho mọi HĐ</button>
       </div>`;
     openModalWide(modal);
-    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); _mmStripDashLines(d.body); const art=d.querySelector('article'); if(art) art.style.zoom=window._mmEditScale||1; d.addEventListener('selectionchange', _mmFsReadout); d.addEventListener('mouseup', _mmFsReadout); d.addEventListener('keyup', _mmFsReadout); d.addEventListener('keydown', _mmEnterClean); } }catch(_){}}; f.onload=hi; } }, 30);
+    setTimeout(()=>{ const f=document.getElementById('mmEditFrame'); if(f){ f.srcdoc=srcdoc; window._mmEditCss=css; const hi=()=>{ try{ const d=f.contentDocument; if(d&&d.body){ d.body.innerHTML=d.body.innerHTML.replace(/⟦([^⟧]*)⟧/g,'<span style="background:#fff3b0">⟦$1⟧</span>'); _mmStripDashLines(d.body); d.addEventListener('selectionchange', _mmFsReadout); d.addEventListener('mouseup', _mmFsReadout); d.addEventListener('keyup', _mmFsReadout); d.addEventListener('keydown', _mmEnterClean); } }catch(_){}}; f.onload=hi; } }, 30);
   };
   // Nếu đã có mẫu đã sửa -> mở lại để sửa tiếp; chưa có -> dựng từ mẫu gốc với dấu giữ chỗ
   if(DB.contractHtmlTemplate && DB.contractHtmlTemplate.html){ open(DB.contractHtmlTemplate.html, DB.contractHtmlTemplate.css||''); return; }
@@ -14575,14 +14600,7 @@ window._mmNudgeSel = function(d){
   let curPt=14; try{ const px=parseFloat(win.getComputedStyle(node).fontSize); if(isFinite(px)) curPt=px*72/96; }catch(_){}
   _mmApplyFontSize(Math.max(6, Math.round(curPt)+d));
 };
-window._mmFsAdjust = function(d){
-  let s=(window._mmEditScale||_mmFontScale())+d/100;
-  s=Math.max(0.6, Math.min(1.6, Math.round(s*100)/100));
-  window._mmEditScale=s;
-  const f=document.getElementById('mmEditFrame');
-  try{ const art=f&&f.contentDocument&&f.contentDocument.querySelector('article'); if(art) art.style.zoom=s; }catch(_){}
-  const v=document.getElementById('mmFsVal'); if(v) v.textContent=Math.round(s*100)+'%';
-};
+window._mmFsAdjust = function(d){ /* đã bỏ zoom (gây mất trang). Chỉnh cỡ chữ chung qua ⚙️ "Cỡ chữ chuẩn". */ };
 window._mmSaveContent = function(){
   if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
   const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument){ toast('Không đọc được nội dung','error'); return; }
@@ -14883,7 +14901,7 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
     +'.docx-wrapper{padding:0!important;margin:0!important;background:#fff!important;display:block!important}'
     +'.docx-wrapper>section.docx{box-shadow:none!important;margin:0!important;background:#fff!important}'
     +'section.docx{width:auto!important;min-height:0!important;height:auto!important;padding:0!important;overflow:visible!important;display:block!important}'
-    +'section.docx>article{margin:0!important;display:block!important;zoom:'+fsc+'}'
+    +'section.docx>article{margin:0!important;display:block!important}' // KHÔNG dùng zoom (làm sai phép đo phân trang) — chỉnh cỡ qua "Cỡ chữ chuẩn"
     +'article>table{width:100%!important;table-layout:fixed!important;float:none!important;margin:0 auto 6pt!important}'
     // Letterhead (bảng đầu) căn giữa theo CẢ TRANG: tràn ra bù phần lề 2 bên
     +'article>table:first-of-type{width:calc(100% + '+mg.left+'in + '+mg.right+'in)!important;table-layout:fixed!important;margin:0 -'+mg.right+'in 6pt -'+mg.left+'in!important;max-width:none!important}'
@@ -39372,6 +39390,8 @@ fbAuth.onAuthStateChanged(async user => {
         // Trước lúc này, mọi saveData sẽ bị SKIP để không wipe cloud bằng DB local chưa đầy đủ
         window._coldLoadDone = true;
         console.log('[Firestore] ✅ Cold-load complete — save operations enabled');
+        // Tự soát dung lượng mọi doc (cảnh báo sớm nếu gần/quá 1MB)
+        try{ setTimeout(()=>{ try{ window._checkDocSizes(true); }catch(_){} }, 4000); }catch(_){}
         // Restore docChecklistItems từ localStorage nếu cloud bị thiếu
         if(typeof _loadDocItems==='function') _loadDocItems();
         if(typeof _checkGardenDeadlines==='function') setTimeout(_checkGardenDeadlines, 2000);
@@ -40822,7 +40842,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v220'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v220'
+window.APP_BUILD = 'v223'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v223'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
