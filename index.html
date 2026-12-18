@@ -14497,6 +14497,8 @@ window._mmEditContent = function(){
       +'article>table{width:100%!important;table-layout:fixed!important;float:none!important;margin:0 auto 6pt!important}'
       +'article>table:first-of-type{width:calc(100% + '+_mg.left+'in + '+_mg.right+'in)!important;table-layout:fixed!important;margin:0 -'+_mg.right+'in 6pt -'+_mg.left+'in!important;max-width:none!important}'
       +'article>table td{word-wrap:break-word;overflow-wrap:break-word;vertical-align:top}'
+      // Trình sửa hiển thị theo "Cỡ chữ chuẩn" để khớp bản in (nếu đặt 0 = giữ cỡ gốc của mẫu)
+      +( _mmBaseFontPt() ? ('section.docx>article>p, section.docx>article>p *{font-size:'+_mmBaseFontPt()+'pt!important;font-family:"Times New Roman",serif!important}') : '' )
       +'[contenteditable]:focus{outline:none}'
       +'</style>';
     const srcdoc = '<!doctype html><html><head><meta charset="utf-8">'+css+editCss+'</head><body contenteditable="true">'+html+'</body></html>';
@@ -40842,7 +40844,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v223'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v223'
+window.APP_BUILD = 'v224'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v224'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
