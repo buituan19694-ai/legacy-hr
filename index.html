@@ -30513,7 +30513,10 @@ window._manningAllowedDepts = function(){
   return Array.isArray(deptList) ? deptList : []; // chỉ các BP đã tick ([] = không xem BP nào)
 };
 window._manningRestricted = function(){
-  return !window.isAdmin();
+  if(window.isAdmin()) return false;
+  // 'full' (Toàn quyền) = xem đầy đủ như admin, GỒM lương/ngân sách. Còn lại: chỉ xem định biên BP được tick.
+  const p = (window.currentUserData?.permissions||{}).manning;
+  return p !== 'full';
 };
 
 // Dashboard per-department permission helpers
@@ -31875,7 +31878,7 @@ window.openAccountModal = async function(uid=null){
       }).join('');
       return `<tr id="manningDeptsRow" style="display:${cur==='none'?'none':''}">
         <td colspan="2" style="padding:8px 14px;padding-left:28px">
-          <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">└ Phân quyền theo <strong>Bộ phận</strong> <span style="font-size:10px">(tick BP được xem · không tick = không xem được BP nào · KHÔNG thấy lương/ngân sách, view-only)</span></div>
+          <div style="font-size:11px;color:var(--ink-muted);margin-bottom:6px">└ Phân quyền theo <strong>Bộ phận</strong> <span style="font-size:10px">(tick BP được xem · không tick = không xem được BP nào · Xem/Sửa: chỉ định biên, KHÔNG thấy lương · <b>Toàn quyền: xem đầy đủ như admin, GỒM lương/ngân sách</b>)</span></div>
           <div style="display:flex;flex-wrap:wrap;gap:2px;padding:6px 10px;background:var(--bg-elev);border-radius:6px;border:1px solid var(--border)">
             <label style="display:inline-flex;align-items:center;gap:4px;margin:3px 10px 3px 0;font-size:12px;font-weight:600;cursor:pointer;color:var(--accent)"><input type="checkbox" id="_permMngDeptAll" ${allChecked?'checked':''} onchange="_toggleAllMngDeptCb(this.checked)" style="accent-color:var(--accent)"> Tất cả</label>
             ${deptCheckboxes}
@@ -40895,7 +40898,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v226'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v226'
+window.APP_BUILD = 'v227'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v227'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
@@ -42776,8 +42779,10 @@ function renderManning(main){
   if(!DB.manningActual[curYear]) DB.manningActual[curYear]={};
   const planYear = DB.manningPlan[curYear].depts;
 
+  // ═══ Cổng mật khẩu Manning — áp cho MỌI tài khoản không phải admin (kể cả Toàn quyền) ═══
+  const _mngNeedGate = !window.isAdmin() && !!((window.currentUserData?.permissions||{}).manningPassword) && !window._manningUnlocked;
   // ═══ v178: NHÁNH VIEW-ONLY cho BỘ PHẬN — chỉ xem định biên (HC) BP được cấp quyền, KHÔNG xem lương ═══
-  if(typeof window._manningRestricted==='function' && window._manningRestricted()){
+  if(_mngNeedGate || (typeof window._manningRestricted==='function' && window._manningRestricted())){
     // (a) Cổng mật khẩu — theo tài khoản (admin đặt trong phân quyền), chưa mở khóa phiên này
     const _pw = (window.currentUserData?.permissions||{}).manningPassword || '';
     if(_pw && !window._manningUnlocked){
