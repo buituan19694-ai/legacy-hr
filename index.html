@@ -40898,7 +40898,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v228'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v228'
+window.APP_BUILD = 'v229'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v229'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
@@ -41212,9 +41212,14 @@ function _manningUpdateHC(deptId, titleKey, val){
 
 function renderYoYTab(curYear, depts, allEmps, BH_RATE){
   // Available years with data
-  const availYears = Object.keys(DB.manningPlan||{}).map(Number).filter(y=>y!==curYear).sort((a,b)=>b-a);
+  const _yAllow = (typeof window._manningYearAllowed==='function') ? window._manningYearAllowed : (()=>true);
+  const availYears = Object.keys(DB.manningPlan||{}).map(Number).filter(y=>y!==curYear && _yAllow(y)).sort((a,b)=>b-a);
+  if(!availYears.length && !_yAllow(curYear-1)){
+    return `<div style="padding:40px;text-align:center;color:var(--ink-3);background:var(--bg-card);border:1px solid var(--border);border-radius:10px">🔒 Tài khoản này chỉ được xem năm ${curYear} — không có năm khác để so sánh.</div>`;
+  }
   // Default prevYear = curYear-1, but user can pick
-  const prevYear = window._yoyCompareYear || parseInt(sessionStorage.getItem('_yoyCompareYear')) || (availYears.includes(curYear-1) ? curYear-1 : (availYears[0]||curYear-1));
+  let prevYear = window._yoyCompareYear || parseInt(sessionStorage.getItem('_yoyCompareYear')) || (availYears.includes(curYear-1) ? curYear-1 : (availYears[0]||curYear-1));
+  if(!_yAllow(prevYear)) prevYear = availYears[0] || curYear-1;
   window._yoyCompareYear = prevYear;
 
   const planCur  = (DB.manningPlan[curYear]||{}).depts||{};
@@ -42749,7 +42754,7 @@ function renderManning(main){
   // v146: reset cache scMap mỗi lần render để shiftCodes thay đổi cũng được cập nhật
   window._mbScMap = null;
   const today   = new Date();
-  const curYear = window._manningYear || parseInt(sessionStorage.getItem('_manningYear')) || today.getFullYear();
+  let curYear = window._manningYear || parseInt(sessionStorage.getItem('_manningYear')) || today.getFullYear();
   window._manningYear = curYear;
   const tab = window._manningTab || 'budget';
   window._manningTab = tab;
@@ -42771,6 +42776,25 @@ function renderManning(main){
     ...Object.keys(DB.manningPlan||{}).map(Number).filter(y=>!isNaN(y)),
     ...Object.keys(DB.manningActual||{}).map(Number).filter(y=>!isNaN(y)),
   ])].sort((a,b)=>b-a);
+  // Giới hạn năm theo quyền (áp dụng cả Toàn quyền) — admin luôn xem tất cả
+  window._manningYearAllowed = function(y){
+    if(window.isAdmin()) return true;
+    const py = (window.currentUserData?.permissions||{}).manningYears;
+    return !(Array.isArray(py) && py.length) || py.map(Number).includes(Number(y));
+  };
+  {
+    const _py = (window.currentUserData?.permissions||{}).manningYears;
+    if(!window.isAdmin() && Array.isArray(_py) && _py.length){
+      const _keep = years.filter(y=>window._manningYearAllowed(y));
+      years.length = 0;
+      (_keep.length ? _keep : _py.map(Number).sort((a,b)=>b-a)).forEach(y=>years.push(y));
+      if(!years.includes(curYear)){
+        window._manningYear = years[0];
+        try{ sessionStorage.setItem('_manningYear', String(years[0])); }catch(e){}
+        curYear = years[0];
+      }
+    }
+  }
   const depts = DB.departments||[];
   const allEmps = (DB.employees||[]).filter(e=>getEffectiveStatus(e)!=='exit');
   if(!DB.manningConfig) DB.manningConfig={};
