@@ -14461,6 +14461,32 @@ function _mmStripDashLines(container){
     if(t==='-'||t==='–'||t==='—'){ if(el.parentNode) el.parentNode.removeChild(el); }
   }); }catch(_){}
 }
+// Tách các "khối gộp" (vd 1 span bọc nhiều đoạn do chỉnh cỡ chữ trên vùng bôi đen dài) về lại danh sách ĐOẠN phẳng
+// -> để phân trang chia được từng đoạn (không còn trang trống / mất trang)
+function _mmFlattenBlocks(root){
+  const out=[]; if(!root) return out;
+  const BLOCK_SEL='p,div,table,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre,hr';
+  const isBlock=el=>el.nodeType===1 && /^(P|DIV|TABLE|UL|OL|H[1-6]|BLOCKQUOTE|PRE|HR)$/.test(el.tagName);
+  const hasBlockDesc=el=>el.nodeType===1 && el.tagName!=='TABLE' && !!el.querySelector(BLOCK_SEL);
+  const walk=(container, tpl)=>{
+    let run=[];
+    const flush=()=>{
+      if(!run.length) return;
+      if(run.every(n=>n.nodeType===3 && !n.nodeValue.trim())){ run=[]; return; }
+      const p = tpl ? tpl.cloneNode(false) : (root.ownerDocument||document).createElement('p');
+      run.forEach(n=>p.appendChild(n)); out.push(p); run=[];
+    };
+    [].slice.call(container.childNodes).forEach(ch=>{
+      if(ch.nodeType===1 && ch.tagName==='TABLE'){ flush(); out.push(ch); return; }
+      if(hasBlockDesc(ch)){ flush(); walk(ch, isBlock(ch) ? ch : tpl); return; } // khối gộp -> đi sâu tách ra
+      if(isBlock(ch)){ flush(); out.push(ch); return; }
+      run.push(ch); // chữ / inline
+    });
+    flush();
+  };
+  walk(root, null);
+  return out;
+}
 // Khi Enter: nếu dòng mới tự sinh ra CHỈ có dấu gạch thì xoá dấu đó, để lại dòng trống
 window._mmEnterClean = function(e){
   if(e.key!=='Enter'||e.shiftKey) return;
@@ -14582,15 +14608,24 @@ window._mmApplyFontSize = function(pt){
   const sel=win.getSelection();
   if(!sel || !sel.rangeCount || sel.isCollapsed){ toast('Hãy bôi đen đoạn chữ cần chỉnh cỡ','warning'); const s=document.getElementById('mmFsSel'); if(s)s.value=''; return; }
   try{
+    // CHỈ bọc từng mẩu CHỮ trong vùng chọn bằng span cỡ mới — KHÔNG gộp nhiều đoạn vào 1 khối (gây lỗi in mất trang)
     const r=sel.getRangeAt(0);
-    const frag=r.extractContents();
-    // ĐẶT cỡ mới thẳng lên mọi span con (docx-preview có .docx span{font-size:11pt} sẽ đè nếu chỉ bọc ngoài)
-    [].slice.call(frag.querySelectorAll('*')).forEach(el=>{ if(el.style) el.style.fontSize=pt+'pt'; });
-    const sp=doc.createElement('span'); sp.style.fontSize=pt+'pt'; sp.appendChild(frag);
-    r.insertNode(sp);
-    // chọn lại đúng đoạn vừa chỉnh
-    sel.removeAllRanges(); const nr=doc.createRange(); nr.selectNodeContents(sp); sel.addRange(nr);
-  }catch(e){ console.error('[fontsize]',e); toast('Không áp được cỡ chữ — thử bôi đen trong 1 dòng','warning'); }
+    let root=r.commonAncestorContainer; if(root.nodeType===3) root=root.parentNode;
+    const tw=doc.createTreeWalker(root, NodeFilter.SHOW_TEXT, null);
+    const texts=[]; let n; while((n=tw.nextNode())){ if(n.nodeValue && n.nodeValue.length && r.intersectsNode(n)) texts.push(n); }
+    const made=[];
+    texts.forEach(t=>{
+      let s=0, e=t.nodeValue.length;
+      if(t===r.startContainer) s=r.startOffset;
+      if(t===r.endContainer) e=r.endOffset;
+      if(s>=e) return;
+      let mid=t; if(s>0) mid=t.splitText(s);
+      if(e-s < mid.nodeValue.length) mid.splitText(e-s);
+      const sp=doc.createElement('span'); sp.style.fontSize=pt+'pt';
+      mid.parentNode.insertBefore(sp, mid); sp.appendChild(mid); made.push(sp);
+    });
+    if(made.length){ sel.removeAllRanges(); const nr=doc.createRange(); nr.setStartBefore(made[0]); nr.setEndAfter(made[made.length-1]); sel.addRange(nr); }
+  }catch(e){ console.error('[fontsize]',e); toast('Không áp được cỡ chữ','warning'); }
   try{ _mmFsReadout(); }catch(_){}
 };
 window._mmNudgeSel = function(d){
@@ -14606,6 +14641,8 @@ window._mmFsAdjust = function(d){ /* đã bỏ zoom (gây mất trang). Chỉnh 
 window._mmSaveContent = function(){
   if(!(typeof window.isAdmin==='function' && window.isAdmin())){ toast('Chỉ admin','warning'); return; }
   const f=document.getElementById('mmEditFrame'); if(!f||!f.contentDocument){ toast('Không đọc được nội dung','error'); return; }
+  // Sửa cấu trúc trước khi lưu: tách khối gộp về từng đoạn phẳng
+  try{ const a=f.contentDocument.querySelector('article'); if(a){ const flat=_mmFlattenBlocks(a); while(a.firstChild) a.removeChild(a.firstChild); flat.forEach(el=>a.appendChild(el)); } }catch(_){}
   let html=f.contentDocument.body.innerHTML;
   html=html.replace(/<span style="background:#fff3b0">(⟦[^⟧]*⟧)<\/span>/g,'$1'); // gỡ highlight, giữ dấu giữ chỗ
   // gỡ zoom khỏi article trong html lưu (zoom áp qua cỡ chữ chung lúc in)
@@ -14915,9 +14952,23 @@ function _mmOpenPrintWindow(contentHtml, stylesCss, empName, doPrint, reset){
   measStyle.textContent=stylesCss+coreCss+'.mmpg{position:relative;width:210mm;height:297mm;box-sizing:border-box;overflow:hidden;background:#fff;padding:'+padStr+'}';
   document.head.appendChild(measStyle);
   const src=document.createElement('div'); src.innerHTML=contentHtml; _mmStripDashLines(src);
+  // 🧹 LÀM SẠCH "rác" từ mẫu đã sửa (bản cũ): zoom/transform/chiều cao cố định/absolute/highlight — những thứ làm phân trang sai, đẩy trang, mất trang
+  try{
+    [].forEach.call(src.querySelectorAll('*'), el=>{
+      if(!el.style) return;
+      el.style.zoom=''; el.style.transform=''; el.style.position=''; el.style.top=''; el.style.left=''; el.style.right=''; el.style.bottom='';
+      if(el.style.height) el.style.height='';
+      if(el.style.minHeight) el.style.minHeight='';
+      if(el.style.maxHeight) el.style.maxHeight='';
+      if(el.style.lineHeight && parseFloat(el.style.lineHeight) > 3) el.style.lineHeight=''; // line-height bất thường
+      if(el.style.background && /fff3b0/i.test(el.style.background)) el.style.background='';
+      if(el.style.backgroundColor && /fff3b0/i.test(el.style.backgroundColor)) el.style.backgroundColor='';
+    });
+  }catch(_){}
   const art0=src.querySelector('article');
   const baseFs = (art0 && art0.style && art0.style.fontSize) ? art0.style.fontSize : ''; // cỡ chữ "đồng đều" nếu có
-  const kids = art0 ? [].slice.call(art0.children) : [].slice.call((src.querySelector('section.docx')||src).children);
+  // Tách khối gộp về từng đoạn phẳng (sửa lỗi trang trống / mất trang khi mẫu đã sửa có khối bọc nhiều đoạn)
+  const kids = _mmFlattenBlocks(art0 || src.querySelector('section.docx') || src);
   const stage=document.createElement('div'); stage.style.cssText='position:fixed;left:-99999px;top:0'; document.body.appendChild(stage);
   const mk=()=>{ const p=document.createElement('div'); p.className='mmpg';
     const w=document.createElement('div'); w.className='docx-wrapper';
@@ -40844,7 +40895,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v224'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v224'
+window.APP_BUILD = 'v226'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v226'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
