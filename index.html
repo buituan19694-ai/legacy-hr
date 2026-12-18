@@ -1170,7 +1170,7 @@ const FS_DOC_MAP = {
   config:     ['customFields','rewardTypes','perfReviewTypes','promoTypes','company',
                'dashboardConfig','brandConfig','customRecruitSources','docChecklistItems',
                'disciplineSeverityConfig','requiredFieldsConfig',
-               'contractTemplates','contractMargins','contractFontScale','contractBaseFontPt','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
+               'contractTemplates','contractMargins','contractFontScale','contractBaseFontPt','manningLocked','quickFilterPrefs','recReportConfig','perfReportConfig','plConfig','trainingKpi',
                'salaryStructure','shiftCodes','rosterLocks','rosterGuide','rosterSections','cbVoucherReqFields',
                '_rewardTypesV2','_levelReset2026','_removedProbationStatus','_normalizedDates2026','_cleanedCandYearShards','_backfillTraineeCodes'],
 };
@@ -40898,7 +40898,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v227'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v227'
+window.APP_BUILD = 'v228'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v228'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
@@ -42754,9 +42754,14 @@ function renderManning(main){
   const tab = window._manningTab || 'budget';
   window._manningTab = tab;
   // Restore lock state từ localStorage
-  if(window._manningLocked === undefined){
-    try{ window._manningLocked = localStorage.getItem('_manningLocked')==='1'; }catch(e){ window._manningLocked=false; }
-  }
+  // Khóa chỉnh sửa: lưu trên cloud (DB.manningLocked), chỉ admin bật/tắt, áp dụng mọi tài khoản
+  window._manningLocked = !!DB.manningLocked;
+  window._manningToggleLock = function(){
+    if(!window.isAdmin()){ try{ toast('Chỉ admin mới khóa/mở khóa được','error'); }catch(_){} return; }
+    DB.manningLocked = !DB.manningLocked;
+    try{ saveData(['manningLocked']); }catch(_){}
+    render();
+  };
   const curMonth = window._manningMonth || (today.getFullYear()===curYear ? today.getMonth() : 0); // 0-indexed
   window._manningMonth = curMonth;
 
@@ -43877,18 +43882,18 @@ function renderManning(main){
         <button class="btn" style="font-size:12px" onclick="window._manningShowSalary=!window._manningShowSalary;render()">
           ${window._manningShowSalary?'🔓 Ẩn lương':'🔒 Hiện lương'}
         </button>
-        <button class="btn" style="font-size:12px;${window._manningLocked?'background:var(--danger);color:#fff;border-color:var(--danger)':''}" onclick="window._manningLocked=!window._manningLocked;try{localStorage.setItem('_manningLocked',window._manningLocked?'1':'0');}catch(e){}render()">
+        ${window.isAdmin()?`<button class="btn" style="font-size:12px;${window._manningLocked?'background:var(--danger);color:#fff;border-color:var(--danger)':''}" onclick="window._manningToggleLock()">
           ${window._manningLocked?'🔒 Đang khóa':'🔓 Khóa chỉnh sửa'}
-        </button>
+        </button>`:''}
         <button class="btn" style="font-size:12px" onclick="window._budgetCollapsed={};render()">▼ Mở tất cả</button>
         <button class="btn" style="font-size:12px" onclick="(function(){if(!window._budgetCollapsed)window._budgetCollapsed={};(DB.departments||[]).forEach(d=>window._budgetCollapsed[d.id]=true);render()})()">▶ Đóng tất cả</button>
         ` : `
         <button class="btn" style="font-size:12px" onclick="window._manningShowSalary=!window._manningShowSalary;render()">
           ${window._manningShowSalary?'🔓 Ẩn lương':'🔒 Hiện lương'}
         </button>
-        <button class="btn" style="font-size:12px;${window._manningLocked?'background:var(--danger);color:#fff;border-color:var(--danger)':''}" onclick="window._manningLocked=!window._manningLocked;try{localStorage.setItem('_manningLocked',window._manningLocked?'1':'0');}catch(e){}render()">
+        ${window.isAdmin()?`<button class="btn" style="font-size:12px;${window._manningLocked?'background:var(--danger);color:#fff;border-color:var(--danger)':''}" onclick="window._manningToggleLock()">
           ${window._manningLocked?'🔒 Đang khóa':'🔓 Khóa chỉnh sửa'}
-        </button>
+        </button>`:''}
         `}
         <button class="btn btn-primary" onclick="openNewManningYear()" style="font-size:12px">✨ Mở năm mới</button>
         <button class="btn" onclick="exportManningXLSX()">${ICONS.download} Xuất Excel</button>
@@ -43907,7 +43912,7 @@ function renderManning(main){
       [data-dept-pos] input,[data-dept-pos] select{background:transparent !important;border-color:transparent !important}
     </style>
     <div style="text-align:center;padding:8px;background:rgba(229,115,115,.1);border:1px solid rgba(229,115,115,.3);border-radius:8px;margin-bottom:12px;font-size:12px;color:var(--danger);font-weight:600">
-      🔒 Đang khóa chỉnh sửa — ấn "🔒 Đang khóa" để mở lại
+      🔒 Đang khóa chỉnh sửa${window.isAdmin()?' — ấn "🔒 Đang khóa" để mở lại':' — chỉ admin mới mở khóa được'}
     </div>`:''}
     <div class="tab-bar" style="margin-bottom:20px">
       <button class="tab-btn ${tab==='budget'?'active':''}"   onclick="window._manningTab='budget';render()">📋 Budget — Kế hoạch</button>
