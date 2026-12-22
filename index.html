@@ -25626,7 +25626,9 @@ function _evFinalApproverFor(empId, form){
 }
 function _evIsMe(ap){ return !!ap && ((ap.uid && ap.uid===_evMyUid()) || (ap.email && ap.email.toLowerCase()===_evMyEmail())); }
 window._evIsFinalApproverMe = function(){
-  return (window._evalCfg?.finalApprovers||[]).some(r=>_evIsMe(r));
+  if((window._evalCfg?.finalApprovers||[]).some(r=>_evIsMe(r))) return true;
+  // v239: được chọn làm người duyệt cuối riêng cho 1 bài (VD giải đặc biệt)
+  return Object.values(window._evalSheetDocs).some(d=>Object.values(d?.sheets||{}).some(sh=>sh && sh.finalBy && _evIsMe(sh.finalBy) && ['hrApproved','approved'].includes(sh.status)));
 };
 // NV này có hiện cho user hiện tại không
 function _evCanSeeRow(m, sh){
@@ -25651,7 +25653,8 @@ window._evalOnDocChange = function(change){
   } else {
     const d = change.doc.data() || {};
     if(id.startsWith('evalr_')){ if(d.id) window._evalCamps[d.id] = d; }
-    else { window._evalSheetDocs[id] = d; _evSyncApprovedKpi(d); }
+    else { window._evalSheetDocs[id] = d; _evSyncApprovedKpi(d);
+      try{ if(!_evIsAdmin() && window._evIsFinalApproverMe()){ const nav=document.querySelector('.nav-item[data-page="perfReview"]'); if(nav) nav.style.display=''; } }catch(_){} }
   }
   clearTimeout(window._evalRerenderT);
   window._evalRerenderT = setTimeout(()=>{
@@ -25668,7 +25671,7 @@ function _evSyncApprovedKpi(doc){
   if(!_evIsAdmin() || !doc || !doc.sheets || !doc.campId) return;
   const camp = window._evalCamps[doc.campId]; if(!camp) return;
   Object.entries(doc.sheets).forEach(([eid, sh])=>{
-    if(sh && sh.status==='approved' && !sh.kpiSynced){
+    if(sh && sh.status==='approved' && !sh.kpiSynced && !sh.special){
       const key=doc.campId+'|'+eid;
       window._evKpiSyncing = window._evKpiSyncing || {};
       if(window._evKpiSyncing[key]) return;
@@ -25864,15 +25867,16 @@ function _evCampBody(camp){
         const st=_evStatus(x.sh); const S=EVAL_STATUS[st]; const tot=_evTotals(x.sh, camp);
         const editable = camp.status!=='closed' && canFill && _evCanSeeDept(x.m.deptId) && ['none','draft','returned'].includes(st);
         const iAmFinal = st==='hrApproved' && _evIsMe(x.sh?.finalBy);
-        const btnLabel = iAmFinal ? '🖊️ Duyệt cuối' : isAdm ? (st==='submitted'?'🔎 Xem & duyệt':'Mở bài') : (editable?(st==='none'?'✍️ Làm bài':'✍️ Tiếp tục'):'👁 Xem');
+        const isSp = !!x.sh?.special;
+        const btnLabel = iAmFinal ? '🖊️ Duyệt cuối' : isSp ? '🏆 Xem giải' : isAdm ? (st==='submitted'?'🔎 Xem & duyệt':'Mở bài') : (editable?(st==='none'?'✍️ Làm bài':'✍️ Tiếp tục'):'👁 Xem');
         const finalInfo = (st==='hrApproved'||st==='approved') && x.sh?.finalBy ? `<div style="font-size:11px;color:var(--ink-muted);margin-top:3px">Duyệt cuối: ${escapeHtml(x.sh.finalBy.name||x.sh.finalBy.email)}</div>` : '';
-        return `<tr style="cursor:pointer" onclick="_evOpenSheet('${camp.id}','${x.eid}')">
+        return `<tr style="cursor:pointer;${isSp?'background:linear-gradient(90deg,rgba(232,185,116,.28),rgba(232,185,116,.08));box-shadow:inset 4px 0 0 #d4a017':''}" onclick="_evOpenSheet('${camp.id}','${x.eid}')">
           <td><div class="cell-emp">${x.e.photo?`<img src="${x.e.photo}" alt="" style="width:38px;height:38px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:${colorOf(x.e.id)};color:#fff;font-size:12px;font-weight:600;flex-shrink:0">${initials(x.e.name)}</div>`}<div><div class="cell-emp-name">${escapeHtml(x.e.name)}</div><div class="cell-emp-meta">${escapeHtml(x.e.code||'')} · ${escapeHtml(x.e.role||'')}</div></div></div></td>
           <td><span style="font-size:11.5px">${x.m.form==='lm'?'👔 Line Manager':'🧑 Nhân viên'}</span></td>
           <td><span class="badge" style="background:${S.bg};color:${S.c}">${S.t}</span>${finalInfo}${st==='returned'&&x.sh.returnNote?`<div style="font-size:11px;color:var(--danger);margin-top:3px">${escapeHtml(x.sh.returnNote)}</div>`:''}</td>
-          <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${st==='none'?'—':tot.total+(tot.max&&tot.max!==100?`<span style="color:var(--ink-muted);font-weight:400">/${tot.max}</span>`:'')}</td>
-          <td>${x.sh?.title?escapeHtml(x.sh.title):'—'}</td>
-          <td style="text-align:right"><button class="btn ${iAmFinal?'btn-primary':''}" style="font-size:12px;padding:6px 10px" onclick="event.stopPropagation();_evOpenSheet('${camp.id}','${x.eid}')">${btnLabel}</button></td>
+          <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${(st==='none'||isSp)?'—':tot.total+(tot.max&&tot.max!==100?`<span style="color:var(--ink-muted);font-weight:400">/${tot.max}</span>`:'')}</td>
+          <td>${isSp?`<b style="color:#b8860b">🏆 ${escapeHtml(x.sh.award||'')}</b><div style="font-size:11px;color:var(--ink-muted)">Giải đặc biệt · không cần đánh giá</div>`:(x.sh?.title?escapeHtml(x.sh.title):'—')}</td>
+          <td style="text-align:right;white-space:nowrap">${isAdm && !isSp && st!=='approved' && st!=='hrApproved' ? `<button class="btn" title="Trao giải đặc biệt — không cần đánh giá" style="font-size:12px;padding:6px 8px;margin-right:4px" onclick="event.stopPropagation();_evSpecialEdit('${camp.id}','${x.eid}')">🏆</button>`:''}<button class="btn ${iAmFinal?'btn-primary':''}" style="font-size:12px;padding:6px 10px" onclick="event.stopPropagation();_evOpenSheet('${camp.id}','${x.eid}')">${btnLabel}</button></td>
         </tr>`;}).join('')}
       </tbody></table>
     </div>`).join('');
@@ -26285,6 +26289,7 @@ function _evInjectCss(){
 }
 
 window._evOpenSheet = function(campId, empId){
+  if(_evSheet(campId, empId)?.special) return _evSpecialView(campId, empId);
   const camp=window._evalCamps[campId]; const m=camp?.members?.[empId]; const e=empById(empId);
   if(!camp||!m||!e) return toast('Không tìm thấy bài','error');
   const isAdm=_evIsAdmin();
@@ -26319,7 +26324,7 @@ window._evOpenSheet = function(campId, empId){
     ${list.map(n=>`<tr><td>${v(n.t)}</td><td>${ta(base+'.'+n.k,(obj||{})[n.k],part)}</td></tr>`).join('')}</table>`:'';
   const titleTable = ()=>`<table class="ev-tbl"><tr><th style="width:60px">Xếp</th><th style="width:200px">Danh hiệu</th><th>Tiêu chuẩn</th></tr>
     ${(def.titles||[]).map(t=>`<tr><td style="text-align:center"><input type="radio" name="ev_title" data-ev="title" data-part="title" value="${v(t.v)}" ${sh.title===t.v?'checked':''}></td><td><b>${v(t.v)}</b></td><td>${v(t.std)}</td></tr>`).join('')}</table>
-    <div id="ev_suggest" class="ev-noprint" style="font-size:12.5px;color:var(--accent);margin-top:6px"></div>`;
+`;
   const infoTable = `<table class="ev-tbl ev-info">
     <tr><td>Họ và tên</td><td><b>${v(e.name)}</b></td><td>Mã nhân viên</td><td>${v(e.code)}</td>
       <td rowspan="4" class="ev-noprint" style="width:128px;padding:6px;text-align:center;vertical-align:middle">${e.photo
@@ -26554,10 +26559,10 @@ window._evFinalApprove = function(){
   if(!_evIsAdmin() && !_evIsMe(sh.finalBy)) return toast('Bạn không phải người duyệt cuối của bài này','error');
   const now=Date.now();
   sh.status='approved'; sh.approvedAt=now; sh.approvedBy=_evUserName(); sh.returnNote='';
-  sh.kpiSynced = _evIsAdmin(); // không phải admin → máy admin tự ghi bản ghi điểm khi nhận được
+  sh.kpiSynced = _evIsAdmin() || !!sh.special; // không phải admin → máy admin tự ghi bản ghi điểm khi nhận được
   _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{
     if(!ok) return;
-    if(_evIsAdmin()) _evUpsertKpi(camp, cur.empId, sh);
+    if(_evIsAdmin() && !sh.special) _evUpsertKpi(camp, cur.empId, sh);
     toast('✅ Đã duyệt cuối'); _evCloseSheet();
   });
 };
@@ -26576,6 +26581,117 @@ window._evUnapprove = function(){
     const sh=_evClone(cur.sheet); sh.status='submitted'; sh.approvedAt=null; sh.approvedBy=''; sh.hrApprovedAt=null; sh.hrApprovedBy=''; sh.kpiSynced=false;
     _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{ if(ok){ if(wasApproved) _evRemoveKpi(camp, cur.empId); toast('Đã thu hồi duyệt'); _evCloseSheet(); } });
   });
+};
+
+
+/* =========================================================================
+   v239: GIẢI ĐẶC BIỆT — admin ghi tên giải, NV được highlight, không cần đánh giá,
+   người duyệt cuối duyệt. Không tạo bản ghi điểm (không có điểm).
+   ========================================================================= */
+window._evSpecialEdit = async function(campId, empId){
+  if(!_evIsAdmin()) return;
+  const camp=window._evalCamps[campId]; const m=camp?.members?.[empId]; const e=empById(empId); if(!m||!e) return;
+  const sh=_evSheet(campId, empId)||{};
+  try{ if(window.fbDb && !(window._evUsers||[]).length){ const snap=await window.fbDb.collection('users').get(); window._evUsers=snap.docs.map(d=>({uid:d.id,...d.data()})).filter(u=>u._deleted!==true && u.email!==ADMIN_EMAIL && u.active!==false); } }catch(_){}
+  const def = sh.finalBy || _evFinalApproverFor(empId, m.form);
+  const users = window._evUsers||[];
+  const hasData = sh.status && sh.status!=='none' && !sh.special;
+  openModal(`
+    <div class="modal-head"><div class="modal-title">🏆 Giải <em>đặc biệt</em></div>
+      <div class="modal-sub"><b>${escapeHtml(e.name)}</b> · ${escapeHtml(e.role||'')} · ${escapeHtml(deptName(e.deptId))} — nhân viên được trao giải sẵn, <b>không cần làm bài đánh giá</b>. Người duyệt cuối sẽ duyệt.</div></div>
+    ${hasData?`<div style="padding:8px 12px;border:1px solid rgba(232,185,116,.5);background:rgba(232,185,116,.1);border-radius:8px;font-size:12.5px;margin-bottom:12px">⚠️ Bộ phận đã bắt đầu làm bài cho NV này. Bài được giữ lại — nếu huỷ giải đặc biệt sẽ quay về như cũ.</div>`:''}
+    <div class="form-grid">
+      <div class="field full"><label>Tên giải *</label><input id="evSpAward" value="${escapeHtml(sh.special?sh.award:'')}" placeholder="VD: Nhân viên của năm 2026, Giải Cống hiến..."></div>
+      <div class="field full"><label>Lý do / ghi chú</label><textarea id="evSpNote" rows="3">${escapeHtml(sh.special?(sh.awardNote||''):'')}</textarea></div>
+      <div class="field full"><label>Người duyệt cuối *</label>
+        <select id="evSpFinal">
+          <option value="">— Chọn tài khoản —</option>
+          ${users.map(u=>`<option value="${u.uid}" ${def&&def.uid===u.uid?'selected':''}>${escapeHtml(u.displayName||u.email)} · ${escapeHtml(u.email||'')}</option>`).join('')}
+          ${def && !users.some(u=>u.uid===def.uid)?`<option value="${escapeHtml(def.uid)}" selected>${escapeHtml(def.name||def.email)}</option>`:''}
+        </select></div>
+    </div>
+    <div class="modal-actions">
+      ${sh.special?`<button class="btn btn-danger left" onclick="_evSpecialCancel('${campId}','${empId}')">Huỷ giải đặc biệt</button>`:''}
+      <button class="btn" onclick="closeModal()">Huỷ</button>
+      <button class="btn btn-primary" onclick="_evSpecialSave('${campId}','${empId}')">🏆 Lưu & gửi duyệt cuối</button>
+    </div>`);
+};
+window._evSpecialSave = function(campId, empId){
+  const award=document.getElementById('evSpAward').value.trim();
+  const note=document.getElementById('evSpNote').value.trim();
+  const uid=document.getElementById('evSpFinal').value;
+  if(!award) return toast('Nhập tên giải','error');
+  if(!uid) return toast('Chọn người duyệt cuối','error');
+  const camp=window._evalCamps[campId]; const m=camp.members[empId];
+  const u=(window._evUsers||[]).find(x=>x.uid===uid);
+  const old=_evSheet(campId, empId);
+  const sh = old ? _evClone(old) : {empId, form:m.form, sc:{}, cond:{}, notes:{}, hr:{sc:{},stats:{},notes:{}}};
+  if(!sh.special){ sh.prevStatus = sh.status||'none'; }
+  const prevFinal = sh.finalBy;
+  Object.assign(sh, {
+    special:true, award, awardNote:note, title:award,
+    status:'hrApproved', hrApprovedAt:Date.now(), hrApprovedBy:_evUserName(),
+    finalBy: u ? {uid:u.uid, email:u.email||'', name:u.displayName||u.email||''} : (prevFinal&&prevFinal.uid===uid?prevFinal:{uid, email:'', name:uid}),
+    approvedAt:null, approvedBy:'', returnNote:'', kpiSynced:true,
+  });
+  _evWriteSheet(campId, m.deptId, empId, sh).then(ok=>{ if(ok){ closeModal(); render(); toast('🏆 Đã ghi giải — chờ '+sh.finalBy.name+' duyệt cuối'); } });
+};
+window._evSpecialCancel = function(campId, empId){
+  if(!confirm('Huỷ giải đặc biệt? NV quay về làm bài đánh giá bình thường.')) return;
+  const camp=window._evalCamps[campId]; const m=camp.members[empId];
+  const sh=_evClone(_evSheet(campId, empId)||{});
+  const prev = sh.prevStatus || 'none';
+  ['special','award','awardNote','prevStatus','hrApprovedAt','hrApprovedBy','approvedAt','approvedBy','finalBy'].forEach(k=>{ sh[k]= k==='special'?false:null; });
+  sh.title=''; sh.status = prev==='none' ? 'draft' : prev; sh.kpiSynced=false;
+  if(prev==='none' && !Object.keys(sh.sc||{}).length){ _evDeleteSheet(campId, m.deptId, empId); closeModal(); _evCloseSheet(); toast('Đã huỷ giải đặc biệt'); return; }
+  _evWriteSheet(campId, m.deptId, empId, sh).then(ok=>{ if(ok){ closeModal(); _evCloseSheet(); toast('Đã huỷ giải đặc biệt'); } });
+};
+window._evSpecialView = function(campId, empId){
+  const camp=window._evalCamps[campId]; const m=camp?.members?.[empId]; const e=empById(empId); const sh=_evSheet(campId, empId);
+  if(!camp||!m||!e||!sh) return;
+  const isAdm=_evIsAdmin();
+  if(!isAdm && !_evCanSeeRow(m, sh)) return toast('Không có quyền xem','error');
+  const st=_evStatus(sh); const S=EVAL_STATUS[st];
+  const iAmFinal = st==='hrApproved' && _evIsMe(sh.finalBy);
+  const v=x=>escapeHtml(x??'');
+  const btns=[`<button class="btn" onclick="_evCloseSheet()">✕ Đóng</button>`];
+  if(iAmFinal && !isAdm) btns.push(`<button class="btn btn-danger" onclick="_evFinalReturn()">↩ Trả lại Nhân sự</button>`, `<button class="btn btn-primary" onclick="_evFinalApprove()">✅ Duyệt cuối</button>`);
+  if(isAdm){
+    if(st==='hrApproved') btns.push(`<button class="btn" onclick="_evCloseSheet();_evSpecialEdit('${campId}','${empId}')">✏️ Sửa giải</button>`, `<button class="btn btn-primary" onclick="_evFinalApprove()">✅ Duyệt cuối (thay)</button>`);
+    else if(st==='approved') btns.push(`<button class="btn btn-danger" onclick="_evSpecialUnapprove()">↺ Thu hồi duyệt</button>`);
+    else btns.push(`<button class="btn" onclick="_evCloseSheet();_evSpecialEdit('${campId}','${empId}')">✏️ Sửa giải / gửi lại duyệt</button>`);
+  }
+  _evInjectCss();
+  document.getElementById('evalOverlay')?.remove();
+  const ov=document.createElement('div'); ov.id='evalOverlay'; ov.className='ev-ov';
+  ov.innerHTML=`<div class="ev-panel" style="max-width:760px">
+    <div class="ev-bar"><span class="badge" style="background:${S.bg};color:${S.c}">${S.t}</span>
+      <span style="font-size:12px;color:var(--ink-muted);flex:1;min-width:160px">${v(camp.name)} · Kỳ ${v(camp.period)}</span>${btns.join('')}</div>
+    ${sh.returnNote&&st==='submitted'?`<div style="padding:10px 12px;border:1px solid rgba(229,115,115,.4);background:rgba(229,115,115,.08);border-radius:8px;color:var(--danger);font-size:13px;margin-bottom:12px">↩ Người duyệt cuối trả lại: ${v(sh.returnNote)}</div>`:''}
+    <div style="display:flex;gap:22px;align-items:center;padding:18px;border-radius:12px;background:linear-gradient(135deg,rgba(232,185,116,.3),rgba(232,185,116,.06));border:1px solid rgba(212,160,23,.45)">
+      ${e.photo?`<img src="${e.photo}" style="width:112px;height:140px;object-fit:cover;border-radius:10px;border:2px solid #d4a017">`:`<div style="width:112px;height:140px;border-radius:10px;display:grid;place-items:center;background:${colorOf(e.id)};color:#fff;font-family:'Fraunces',serif;font-size:38px;font-style:italic">${initials(e.name)}</div>`}
+      <div style="flex:1">
+        <div style="font-size:12px;letter-spacing:.15em;text-transform:uppercase;color:#b8860b;font-weight:700">🏆 Giải đặc biệt</div>
+        <div style="font-family:'Fraunces',serif;font-size:26px;margin:4px 0 8px">${v(sh.award)}</div>
+        <div style="font-size:15px;font-weight:600">${v(e.name)}</div>
+        <div style="font-size:13px;color:var(--ink-dim)">${v(e.code)} · ${v(e.role)} · ${v(deptName(e.deptId))}</div>
+      </div>
+    </div>
+    ${sh.awardNote?`<div class="ev-h2">Lý do</div><div style="white-space:pre-wrap;font-size:13.5px;line-height:1.6">${v(sh.awardNote)}</div>`:''}
+    <div class="ev-h2">Xác nhận</div>
+    <table class="ev-tbl"><tr>
+      <td style="text-align:center;width:50%"><b>Nhân sự</b><div style="font-size:12px;margin-top:4px">${v(sh.hrApprovedBy)}</div><div style="font-size:11px;color:var(--ink-muted)">${sh.hrApprovedAt?new Date(sh.hrApprovedAt).toLocaleDateString('vi-VN'):''}</div></td>
+      <td style="text-align:center"><b>Duyệt cuối</b><div style="font-size:12px;margin-top:4px">${st==='approved'?v(sh.approvedBy):'('+v(sh.finalBy?.name||'')+' — chưa duyệt)'}</div><div style="font-size:11px;color:var(--ink-muted)">${st==='approved'&&sh.approvedAt?new Date(sh.approvedAt).toLocaleDateString('vi-VN'):''}</div></td>
+    </tr></table>
+  </div>`;
+  document.body.appendChild(ov); document.body.style.overflow='hidden';
+  window._evCur={campId, empId, deptId:m.deptId, sheet:_evClone(sh), isLM:m.form==='lm', def:_evForm(camp,m.form==='lm'?'lm':'staff'), camp};
+};
+window._evSpecialUnapprove = function(){
+  const cur=window._evCur; if(!cur) return;
+  if(!confirm('Thu hồi duyệt giải này? Giải quay về chờ duyệt cuối.')) return;
+  const sh=_evClone(cur.sheet); sh.status='hrApproved'; sh.approvedAt=null; sh.approvedBy='';
+  _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{ if(ok){ toast('Đã thu hồi duyệt'); _evCloseSheet(); } });
 };
 
 /* ---------- Hồ sơ nhân viên: các bài đã duyệt ---------- */
@@ -26599,10 +26715,10 @@ window._evalProfileCard = function(e){
       return `<tr>
       <td>${escapeHtml(x.c.name)}</td><td>${escapeHtml(x.c.period||'')}</td>
       <td>${x.sh.form==='lm'?'Line Manager':'Nhân viên'}</td>
-      <td><b style="color:${/Xuất sắc/.test(x.sh.title)?'var(--success)':/Tiên tiến/.test(x.sh.title)?'var(--accent)':'var(--ink-muted)'}">${escapeHtml(x.sh.title||'—')}</b></td>
-      <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${t.total}${t.max&&t.max!==100?'/'+t.max:''}</td>
+      <td>${x.sh.special?`<b style="color:#b8860b">🏆 ${escapeHtml(x.sh.award||'')}</b>`:`<b style="color:${/Xuất sắc/.test(x.sh.title)?'var(--success)':/Tiên tiến/.test(x.sh.title)?'var(--accent)':'var(--ink-muted)'}">${escapeHtml(x.sh.title||'—')}</b>`}</td>
+      <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${x.sh.special?'—':t.total+(t.max&&t.max!==100?'/'+t.max:'')}</td>
       <td style="font-size:12px;color:var(--ink-muted)">${x.sh.approvedAt?new Date(x.sh.approvedAt).toLocaleDateString('vi-VN'):''}${x.sh.approvedBy?' · '+escapeHtml(x.sh.approvedBy):''}</td>
-      <td style="text-align:right">${canOpen?`<button class="btn" style="font-size:12px;padding:5px 10px" onclick="_evOpenSheet('${x.c.id}','${e.id}')">📄 Xem bài</button>`:''}</td>
+      <td style="text-align:right">${canOpen?`<button class="btn" style="font-size:12px;padding:5px 10px" onclick="_evOpenSheet('${x.c.id}','${e.id}')">${x.sh.special?'🏆 Xem giải':'📄 Xem bài'}</button>`:''}</td>
     </tr>`;}).join('')}
     </tbody></table></div>`;
 };
@@ -42168,7 +42284,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v237'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v237'
+window.APP_BUILD = 'v239'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v239'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
