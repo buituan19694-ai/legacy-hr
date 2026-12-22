@@ -26171,7 +26171,7 @@ function _evFERender(){
   const titlesEd = `<table class="ev-tbl"><tr><th style="width:220px">Danh hiệu</th><th>Tiêu chuẩn</th><th style="width:110px"></th></tr>
     ${def.titles.map((x,i)=>`<tr><td>${inp(t+'.titles.'+i+'.v',x.v,'Tên danh hiệu')}</td><td>${inp(t+'.titles.'+i+'.std',x.std,'Tiêu chuẩn')}</td><td>${ctl(t+'.titles',i,def.titles.length)}</td></tr>`).join('')}</table>
     <button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.titles','title')">＋ Thêm danh hiệu</button>
-    <div class="ev-note">Gợi ý tự động: danh hiệu thứ 1 khi đạt từ 90% tổng điểm, thứ 2 từ 80%, dòng cuối cho trường hợp chưa đạt.</div>`;
+    <div class="ev-note">Tự xếp theo tổng điểm: danh hiệu thứ 1 khi đạt từ 90% tổng điểm, thứ 2 từ 80%, dòng cuối khi dưới 80%.</div>`;
   const levelsEd = `<table class="ev-tbl"><tr><th style="width:150px">Mức</th><th style="width:150px">Tỷ lệ điểm</th><th>Mô tả</th><th style="width:110px"></th></tr>
     ${def.levels.map((x,i)=>`<tr><td>${inp(t+'.levels.'+i+'.0',x[0])}</td><td>${inp(t+'.levels.'+i+'.1',x[1])}</td><td>${inp(t+'.levels.'+i+'.2',x[2])}</td><td>${ctl(t+'.levels',i,def.levels.length)}</td></tr>`).join('')}</table>
     <button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.levels','level')">＋ Thêm mức</button>`;
@@ -26317,7 +26317,7 @@ window._evOpenSheet = function(campId, empId){
     <tr class="ev-g"><td></td><td colspan="2">${totalLabel}</td><td style="text-align:center">${mgrMax}</td><td id="ev_tot_sc" style="font-size:15px;text-align:center"></td></tr></table>`;
   const notesTable = (list, base, obj, part)=>(list&&list.length)?`<table class="ev-tbl"><tr><th style="width:240px">Nội dung</th><th>Ghi rõ</th></tr>
     ${list.map(n=>`<tr><td>${v(n.t)}</td><td>${ta(base+'.'+n.k,(obj||{})[n.k],part)}</td></tr>`).join('')}</table>`:'';
-  const titleTable = ()=>`<table class="ev-tbl"><tr><th style="width:60px">Chọn</th><th style="width:200px">Danh hiệu</th><th>Tiêu chuẩn</th></tr>
+  const titleTable = ()=>`<table class="ev-tbl"><tr><th style="width:60px">Xếp</th><th style="width:200px">Danh hiệu</th><th>Tiêu chuẩn</th></tr>
     ${(def.titles||[]).map(t=>`<tr><td style="text-align:center"><input type="radio" name="ev_title" data-ev="title" data-part="title" value="${v(t.v)}" ${sh.title===t.v?'checked':''}></td><td><b>${v(t.v)}</b></td><td>${v(t.std)}</td></tr>`).join('')}</table>
     <div id="ev_suggest" class="ev-noprint" style="font-size:12.5px;color:var(--accent);margin-top:6px"></div>`;
   const infoTable = `<table class="ev-tbl ev-info">
@@ -26459,27 +26459,30 @@ window._evRecalc = function(){
   const set=(id,x)=>{ const el=document.getElementById(id); if(el) el.textContent=x; };
   set('ev_tot_sc', t.mgr); set('ev_tot_hr_sc', t.hr);
   set('ev_sum_mgr', t.mgr); set('ev_sum_hr', t.hr); set('ev_sum_all', t.total);
-  // gợi ý danh hiệu: danh hiệu 1 ≥90%, danh hiệu 2 ≥80%, dòng cuối = chưa đạt
-  const titles=(cur.def.titles||[]).map(x=>x.v); const T1=titles[0]||'', T2=titles[1]||T1, TL=titles[titles.length-1]||'';
-  const pct = t.max ? t.total/t.max*100 : 0;
-  let sug='';
-  if(cur.isLM){
-    const disc=_evNum(sh.hr?.stats?.st4);
-    sug = pct>=90 ? T1 : pct>=80 ? T2 : TL;
-    if(disc && disc>0 && sug!==TL) sug+=' (lưu ý: có vi phạm kỷ luật trong kỳ)';
-  } else {
-    const conds=(cur.def.cond||[]).map(c=>sh.cond?.[c.k]);
-    const condOk=conds.every(x=>x==='yes'); const anyNo=conds.includes('no');
-    const nk=(cur.def.notes||[]).slice(0,2).map(n=>n.k);
-    const ach=nk.some(k=>(sh.notes?.[k]||'').trim());
-    if(anyNo) sug=TL+' (có điều kiện "Không")';
-    else if(pct>=90 && condOk && ach) sug=T1;
-    else if(pct>=90 && condOk && !ach) sug=T2+' — muốn đề xuất '+T1+' cần ghi ít nhất 1 thành tích nổi bật';
-    else if(pct>=80) sug = condOk ? T2 : T2+' (cần tích đủ điều kiện)';
-    else sug=TL;
-  }
-  set('ev_suggest', '💡 Gợi ý theo tiêu chuẩn: '+sug+(bad?' · ⚠️ Có điểm vượt mức tối đa':''));
+  // v236: TỰ XẾP DANH HIỆU theo tổng điểm: danh hiệu 1 ≥90%, danh hiệu 2 ≥80%, dòng cuối = chưa đạt
+  const r=_evAutoTitle(sh, cur.def, cur.isLM, t);
+  ov.querySelectorAll('input[name="ev_title"]').forEach(el=>{ el.checked = el.value===r.title; el.disabled = true; });
+  set('ev_suggest', '🤖 Tự xếp theo tổng điểm '+t.total+'/'+t.max+': '+r.title+(r.note?' · '+r.note:'')+(bad?' · ⚠️ Có điểm vượt mức tối đa':''));
 };
+function _evAutoTitle(sh, def, isLM, t){
+  const titles=(def.titles||[]).map(x=>x.v); const T1=titles[0]||'', T2=titles[1]||T1, TL=titles[titles.length-1]||'';
+  const pct = t.max ? t.total/t.max*100 : 0;
+  let title = pct>=90 ? T1 : pct>=80 ? T2 : TL, note='';
+  if(isLM){
+    const hrDone=(def.hrCrit||[]).every(i=>_evNum(sh.hr?.sc?.[i.k])!==null);
+    if(!hrDone) note='tạm tính — chưa đủ điểm phần Nhân sự';
+    const disc=_evNum(sh.hr?.stats?.st4);
+    if(disc && disc>0 && title!==TL) note=(note?note+'; ':'')+'lưu ý: có vi phạm kỷ luật trong kỳ';
+  } else {
+    const conds=(def.cond||[]).map(c=>sh.cond?.[c.k]);
+    if(conds.includes('no')){ title=TL; note='có điều kiện "Không" ở mục Điều kiện'; }
+    else if(title===T1){
+      const ach=(def.notes||[]).slice(0,2).some(n=>(sh.notes?.[n.k]||'').trim());
+      if(!ach) note='nhớ ghi thành tích nổi bật';
+    }
+  }
+  return {title, note};
+}
 
 window._evCloseSheet = function(){
   document.getElementById('evalOverlay')?.remove();
@@ -26505,13 +26508,13 @@ window._evSaveSheet = function(mode){
   if(mode==='submit' || mode==='approve'){
     if(missMgr) return toast('Còn '+missMgr+' tiêu chí chưa chấm điểm','error');
     if(!cur.isLM){ const miss=(def.cond||[]).filter(c=>!sh.cond?.[c.k]).length; if(miss) return toast('Còn '+miss+' điều kiện chưa tích Có/Không','error'); }
-    if(!sh.title) return toast('Chọn danh hiệu đề xuất','error');
   }
   if(mode==='approve' && cur.isLM){
     const missHr=(def.hrCrit||[]).filter(i=>_evNum(sh.hr?.sc?.[i.k])===null).length;
     if(missHr) return toast('Phần Nhân sự: còn '+missHr+' tiêu chí chưa chấm','error');
   }
   const t=_evTotals(sh, camp); sh.mgrTotal=t.mgr; sh.hrTotal=t.hr; sh.total=t.total; sh.maxTotal=t.max;
+  sh.title=_evAutoTitle(sh, def, cur.isLM, t).title; // v236: danh hiệu tự xếp theo tổng điểm
   const now=Date.now(); const me=_evUserName();
   if(['none','draft','returned'].includes(_evStatus(sh)) && !isAdm){ sh.filledBy=_evMyUid(); sh.filledByName=me; }
   let finalTo=null;
@@ -33163,8 +33166,10 @@ window.openAccountModal = async function(uid=null){
           <option value="hr">HR Full — Toàn bộ HR</option>
         </select>
       </div>
-    </div>` : `<div style="background:var(--bg-elev);padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:13px">
-      <strong>${escapeHtml(userData?.displayName||'')}</strong> · <span style="color:var(--ink-muted)">${escapeHtml(userData?.email||'')}</span>
+    </div>` : `<div style="background:var(--bg-elev);padding:10px 14px;border-radius:8px;margin-bottom:16px;font-size:13px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+      <label style="font-size:11px;color:var(--ink-muted);font-weight:600;letter-spacing:.08em;text-transform:uppercase">Tên hiển thị</label>
+      <input id="acc_edit_name" value="${escapeHtml(userData?.displayName||'')}" placeholder="Tên tài khoản" style="flex:1;min-width:200px;max-width:340px;padding:7px 10px;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;color:var(--ink);font-family:inherit;font-size:13px;font-weight:600">
+      <span style="color:var(--ink-muted)">${escapeHtml(userData?.email||'')}</span>
     </div>`}
     <div style="font-size:11px;color:var(--ink-muted);letter-spacing:.1em;text-transform:uppercase;margin-bottom:8px;font-weight:600">Phân quyền theo module</div>
     <table style="width:100%;border-collapse:collapse;border:1px solid var(--border);border-radius:8px;overflow:hidden">
@@ -33296,7 +33301,15 @@ window.saveAccount = async function(uid){
       navigate('accounts');
     } catch(e){ alert((_lang==="en"?"❌ Error: ":"❌ Lỗi: ")+(e.code==='auth/email-already-in-use'?'Email này đã tồn tại':e.message)); }
   } else {
-    await window.fbDb.collection('users').doc(uid).update({ permissions: perms });
+    // v237: sửa tên hiển thị tài khoản
+    const _upd = { permissions: perms };
+    const _nameEl = document.getElementById('acc_edit_name');
+    if(_nameEl){
+      const _nm = (_nameEl.value||'').trim();
+      if(!_nm){ alert('Tên không được để trống'); return; }
+      _upd.displayName = _nm;
+    }
+    await window.fbDb.collection('users').doc(uid).update(_upd);
     if(window.currentUser && window.currentUser.uid === uid){
       const refreshed = await window.fbDb.collection('users').doc(uid).get();
       if(refreshed.exists) window.currentUserData = refreshed.data();
@@ -42155,7 +42168,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v235'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v235'
+window.APP_BUILD = 'v237'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v237'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
