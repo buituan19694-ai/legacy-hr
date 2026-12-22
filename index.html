@@ -25616,6 +25616,17 @@ function _evFixForms(forms){
   ['staff','lm'].forEach(t=>{ if(forms[t] && Array.isArray(forms[t].levels)) forms[t].levels = forms[t].levels.map(_evLv); });
   return forms;
 }
+// v242: chốt chặn cuối — Firestore không nhận mảng lồng mảng / undefined → làm sạch sâu trước MỌI lần ghi
+function _evDeepClean(o, inArr){
+  if(o===undefined) return null;
+  if(Array.isArray(o)){
+    if(inArr){ const obj={}; o.forEach((x,i)=>{ obj[i]=_evDeepClean(x,false); }); return obj; }
+    return o.map(x=>_evDeepClean(x,true));
+  }
+  if(o && typeof o==='object'){ const r={}; Object.keys(o).forEach(k=>{ const v=o[k]; if(v!==undefined && typeof v!=='function') r[k]=_evDeepClean(v,false); }); return r; }
+  if(typeof o==='number' && !isFinite(o)) return null;
+  return o;
+}
 function _evRoman(n){ return ['I','II','III','IV','V','VI','VII','VIII'][n-1]||String(n); }
 
 /* ---------- Người duyệt cuối ---------- */
@@ -25706,7 +25717,7 @@ function _evWriteCfg(cfg){
   window._evalCfg = cfg;
   if(!_evDocSizeWarn(cfg,'Cấu hình đánh giá')) return Promise.resolve(false);
   if(!window.fbDb) return Promise.resolve(false);
-  return window.fbDb.collection('hrdata').doc(EVAL_CFG_DOC).set(_sanitizeForFirebase(cfg))
+  return Promise.resolve().then(()=>window.fbDb.collection('hrdata').doc(EVAL_CFG_DOC).set(_evDeepClean(_sanitizeForFirebase(cfg))))
     .then(()=>true).catch(err=>{ console.error('[eval] cfg',err); toast('❌ Lưu cấu hình thất bại: '+err.message,'error'); return false; });
 }
 function _evWriteCamp(camp){
@@ -25715,7 +25726,7 @@ function _evWriteCamp(camp){
   window._evalCamps[camp.id] = camp;
   if(!_evDocSizeWarn(camp,'Đợt đánh giá')) return Promise.resolve(false);
   if(!window.fbDb) return Promise.resolve(false);
-  return window.fbDb.collection('hrdata').doc(_evCampDocId(camp.id)).set(_sanitizeForFirebase(camp))
+  return Promise.resolve().then(()=>window.fbDb.collection('hrdata').doc(_evCampDocId(camp.id)).set(_evDeepClean(_sanitizeForFirebase(camp))))
     .then(()=>true).catch(err=>{ console.error('[eval] camp',err); toast('❌ Lưu đợt thất bại: '+err.message,'error'); return false; });
 }
 function _evWriteSheet(campId, deptId, empId, sheet, opts){
@@ -25732,7 +25743,7 @@ function _evWriteSheet(campId, deptId, empId, sheet, opts){
   if(!_evDocSizeWarn(est,'Bài đánh giá bộ phận')) return Promise.resolve(false);
   if(!window.fbDb){ toast('❌ Chưa kết nối máy chủ — bài CHƯA được lưu','error'); return Promise.resolve(false); }
   const ref = window.fbDb.collection('hrdata').doc(docId);
-  const clean = _sanitizeForFirebase(sheet);
+  const clean = _evDeepClean(_sanitizeForFirebase(sheet));
   const header = {_evalSheetDoc:1, campId, deptId:deptId||'none', _evalAt:Date.now()};
   // Transaction: đọc bản trên máy chủ → nếu đã có người khác lưu sau lúc mình mở thì KHÔNG ghi đè
   return window.fbDb.runTransaction(async tx=>{
@@ -26331,8 +26342,10 @@ window._evFESave = function(){
   // Đợt cũ chưa chụp mẫu → chụp mẫu hiện tại trước khi đổi, để bài đã chấm không bị lệch
   Object.values(window._evalCamps).forEach(c=>{ if(!c.forms) _evWriteCamp({...c, forms:_evClone(_evGlobalForms())}); });
   const cfg=_evCfgCopy(); cfg.forms=_evClone(forms);
-  _evWriteCfg(cfg).then(ok=>{ if(ok!==false){ toast('✅ Đã lưu mẫu phiếu'); } });
-  _evFEClose();
+  _evWriteCfg(cfg).then(ok=>{
+    if(ok){ toast('✅ Đã lưu mẫu phiếu'); _evFEClose(); }
+    else toast('❌ Chưa lưu được mẫu — cửa sổ vẫn mở, phần bạn sửa vẫn còn. Thử lại.','error');
+  });
 };
 
 /* =========================================================================
@@ -42416,7 +42429,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v241'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v241'
+window.APP_BUILD = 'v242'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v242'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
