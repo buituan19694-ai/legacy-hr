@@ -25398,141 +25398,174 @@ function editReview(id){
    LỊCH SỬ ĐÁNH GIÁ — Tab riêng với biểu đồ + bảng
    ──────────────────────────────────────────────────────────────────────── */
 /* =========================================================================
-   v232: BÀI ĐÁNH GIÁ THEO BỘ PHẬN (Performance Review → tab "Bài đánh giá")
+   v232/v233: BÀI ĐÁNH GIÁ THEO BỘ PHẬN (Performance Review → tab "Bài đánh giá")
    - Admin tạo đợt + chọn NV; bộ phận (perms.perfEvalDepts) làm bài cho NV của BP mình
-   - Xong → "Đang xem xét" → Admin duyệt → hồ sơ NV + bản ghi điểm kpiReviews
-   - Lưu Firestore: hrdata/evalr_<campId> (đợt), hrdata/evals_<campId>__<dept> (bài theo BP)
+   - Xong → "Đang xem xét" → Admin duyệt → (nếu có) "Chờ duyệt cuối" → Người duyệt cuối duyệt
+     → hồ sơ NV + bản ghi điểm kpiReviews
+   - v233: Admin sửa mẫu phiếu (hrdata/evalr__cfg.forms); mỗi đợt chụp lại mẫu lúc tạo (camp.forms)
+   - v233: Người duyệt cuối (evalr__cfg.finalApprovers): theo bộ phận / loại phiếu / từng NV
+   - Lưu Firestore: hrdata/evalr_<campId> (đợt), hrdata/evals_<campId>__<dept> (bài theo BP),
+                    hrdata/evalr__cfg (mẫu phiếu + người duyệt cuối)
    ========================================================================= */
 window._evalCamps = window._evalCamps || {};
 window._evalSheetDocs = window._evalSheetDocs || {};
+window._evalCfg = window._evalCfg || null;
+const EVAL_CFG_DOC = 'evalr__cfg';
 
-const EVAL_STAFF_CRIT = [
-  {g:'A', name:'Kết quả công việc', max:40, items:[
-    {k:'s1', name:'Đúng quy trình', req:'Làm đúng quy trình của bộ phận và tiêu chuẩn thương hiệu. Không bỏ bước, kể cả khi đông khách', max:10},
-    {k:'s2', name:'Độ chính xác', req:'Ít sai sót, tự kiểm tra trước khi bàn giao. Không bị khách phàn nàn do lỗi cá nhân', max:8},
-    {k:'s3', name:'Khối lượng', req:'Hoàn thành đủ việc được giao trong ca. Sẵn sàng nhận thêm việc khi cao điểm hoặc thiếu người', max:8},
-    {k:'s4', name:'Tiến độ', req:'Xong việc đúng thời hạn, biết sắp xếp thứ tự ưu tiên. Báo sớm cho Quản lý nếu có thể chậm', max:6},
-    {k:'s5', name:'Kỹ năng nghiệp vụ', req:'Nắm vững công việc, dùng thành thạo thiết bị, phần mềm. Tự xử lý được tình huống thường gặp', max:8},
-  ]},
-  {g:'B', name:'Phục vụ khách (*)', max:20, items:[
-    {k:'s6', name:'Thái độ phục vụ', req:'Chào hỏi, mỉm cười, lắng nghe. Giữ thái độ lịch sự trong mọi tình huống', max:8},
-    {k:'s7', name:'Đáp ứng yêu cầu', req:'Phản hồi nhanh, làm đến cùng yêu cầu của khách. Chủ động nhận ra điều khách cần', max:6},
-    {k:'s8', name:'Xử lý phàn nàn', req:'Bình tĩnh, xin lỗi, xử lý trong quyền hạn và báo ngay cho Quản lý khi vượt quyền hạn', max:6},
-  ]},
-  {g:'C', name:'Hợp tác', max:10, items:[
-    {k:'s9', name:'Hỗ trợ đồng nghiệp', req:'Giúp đỡ khi đồng nghiệp cần, hướng dẫn nhân viên mới, phối hợp tốt với bộ phận khác', max:5},
-    {k:'s10', name:'Giao tiếp, bàn giao', req:'Trao đổi tôn trọng, rõ ràng. Bàn giao ca đầy đủ, không để sót việc', max:5},
-  ]},
-  {g:'D', name:'Kỷ luật và an toàn', max:20, items:[
-    {k:'s11', name:'Chuyên cần', req:'Đi làm đúng ca, đúng giờ. Xin nghỉ, đổi ca đúng quy định và báo trước', max:6},
-    {k:'s12', name:'Đồng phục, tác phong', req:'Đồng phục sạch, đủ thẻ tên. Tóc, móng, vệ sinh cá nhân đúng tiêu chuẩn', max:4},
-    {k:'s13', name:'Nội quy, ứng xử', req:'Chấp hành nội quy và quy tắc ứng xử. Bảo mật thông tin của khách và khách sạn', max:4},
-    {k:'s14', name:'An toàn', req:'Tuân thủ an toàn lao động, phòng cháy chữa cháy và an toàn thực phẩm (nếu liên quan). Báo ngay khi thấy nguy cơ', max:3},
-    {k:'s15', name:'Tài sản, tiết kiệm', req:'Giữ gìn trang thiết bị, dùng tiết kiệm điện, nước và vật tư', max:3},
-  ]},
-  {g:'E', name:'Phát triển và đóng góp', max:10, items:[
-    {k:'s16', name:'Học hỏi', req:'Tham gia đủ các khóa đào tạo, áp dụng được vào công việc. Tiếp thu góp ý và sửa đổi', max:4},
-    {k:'s17', name:'Sáng kiến', req:'Đề xuất cách làm tốt hơn, tiết kiệm hơn hoặc giúp khách hài lòng hơn', max:3},
-    {k:'s18', name:'Hoạt động chung', req:'Tham gia hoạt động của khách sạn, góp phần giữ hình ảnh đẹp của Legacy Yên Tử', max:3},
-  ]},
-];
-const EVAL_STAFF_COND = [
-  {k:'c1', t:'Đã làm việc từ {M} tháng trở lên tính đến ngày đánh giá'},
-  {k:'c2', t:'Không bị xử lý kỷ luật lao động trong kỳ'},
-  {k:'c3', t:'Không nghỉ việc không phép trong kỳ'},
-  {k:'c4', t:'Hoàn thành các khóa đào tạo bắt buộc'},
-];
-const EVAL_STAFF_NOTES = [
-  {k:'n1', t:'Thành tích nổi bật 1 (việc gì, khi nào, kết quả)'},
-  {k:'n2', t:'Thành tích nổi bật 2 (việc gì, khi nào, kết quả)'},
-  {k:'n3', t:'Lời khen, ghi nhận (của khách, đồng nghiệp, cấp trên)'},
-  {k:'n4', t:'Sáng kiến, đóng góp (nội dung, hiệu quả)'},
-  {k:'n5', t:'Điểm mạnh'},
-  {k:'n6', t:'Điểm cần cải thiện'},
-  {k:'n7', t:'Hướng phát triển kỳ tới (đào tạo, vị trí phù hợp)'},
-  {k:'n8', t:'Lý do đề xuất danh hiệu'},
-];
-const EVAL_STAFF_TITLES = [
-  {v:'Nhân viên Xuất sắc', std:'Từ 90 điểm, đủ điều kiện ở mục II và có ít nhất 1 thành tích nổi bật'},
-  {v:'Nhân viên Tiên tiến', std:'Từ 80 đến dưới 90 điểm và đủ điều kiện ở mục II'},
-  {v:'Chưa đạt danh hiệu', std:'Dưới 80 điểm hoặc thiếu điều kiện ở mục II'},
-];
-const EVAL_LM_CRIT = [
-  {g:'A', name:'Kết quả bộ phận', max:25, items:[
-    {k:'m1', name:'Mục tiêu, kế hoạch', req:'Hoàn thành chỉ tiêu và công việc bộ phận được giao trong kỳ', max:15},
-    {k:'m2', name:'Chi phí, tài sản', req:'Kiểm soát chi phí, vật tư trong ngân sách. Quản lý tốt trang thiết bị', max:10},
-  ]},
-  {g:'B', name:'Chất lượng dịch vụ', max:15, items:[
-    {k:'m3', name:'Duy trì tiêu chuẩn', req:'Bộ phận làm đúng quy trình, tiêu chuẩn thương hiệu. Có kiểm tra định kỳ', max:8},
-    {k:'m4', name:'Xử lý tình huống', req:'Giải quyết phàn nàn, sự cố kịp thời và có biện pháp tránh lặp lại', max:7},
-  ]},
-  {g:'C', name:'Lãnh đạo đội ngũ', max:20, items:[
-    {k:'m5', name:'Phân công, giám sát', req:'Giao việc rõ ràng, hợp lý, theo dõi đến khi hoàn thành', max:8},
-    {k:'m6', name:'Hướng dẫn, phản hồi', req:'Hướng dẫn công việc, góp ý và ghi nhận nhân viên thường xuyên', max:6},
-    {k:'m7', name:'Quyết định, trách nhiệm', req:'Ra quyết định kịp thời, chịu trách nhiệm về kết quả của bộ phận', max:6},
-  ]},
-  {g:'D', name:'Phối hợp và cải tiến', max:10, items:[
-    {k:'m8', name:'Phối hợp', req:'Chia sẻ thông tin, hỗ trợ bộ phận khác, báo cáo đúng hạn', max:5},
-    {k:'m9', name:'Cải tiến', req:'Có sáng kiến được áp dụng, mang lại kết quả cụ thể', max:5},
-  ]},
-];
-const EVAL_LM_NOTES = [
-  {k:'n1', t:'Thành tích nổi bật của cá nhân, bộ phận'},
-  {k:'n2', t:'Điểm mạnh trong quản lý'},
-  {k:'n3', t:'Điểm cần cải thiện'},
-  {k:'n4', t:'Hướng phát triển kỳ tới'},
-  {k:'n5', t:'Lý do đề xuất danh hiệu'},
-];
-const EVAL_LM_HR_STATS = [
-  {k:'st1', t:'Số nhân viên đầu kỳ / cuối kỳ'},
-  {k:'st2', t:'Tỷ lệ hoàn thành đào tạo (%)'},
-  {k:'st3', t:'Số nhân viên nghỉ việc'},
-  {k:'st4', t:'Số vụ vi phạm kỷ luật'},
-  {k:'st5', t:'Tỷ lệ nghỉ việc (%)'},
-  {k:'st6', t:'Số khiếu nại nội bộ'},
-];
-const EVAL_LM_HR_CRIT = [
-  {k:'h1', name:'Gương mẫu', req:'Bản thân chấp hành nội quy, quy tắc ứng xử, không bị kỷ luật', basis:'Hồ sơ nhân sự', max:5},
-  {k:'h2', name:'Công, ca, phép', req:'Xếp lịch, duyệt công và phép đúng quy định, gửi đúng hạn', basis:'Bảng công, lịch ca', max:5},
-  {k:'h3', name:'Tuyển dụng, đánh giá', req:'Phỏng vấn, đánh giá thử việc và đánh giá định kỳ đúng hạn', basis:'Phiếu đánh giá', max:5},
-  {k:'h4', name:'Đào tạo', req:'Kèm cặp nhân viên mới, bố trí để nhân viên tham gia đào tạo', basis:'Hồ sơ đào tạo', max:5},
-  {k:'h5', name:'Gắn kết, giữ chân', req:'Xây dựng môi trường tích cực, quan tâm nhân viên, hạn chế nghỉ việc', basis:'Tỷ lệ nghỉ việc, khảo sát', max:5},
-  {k:'h6', name:'Quan hệ lao động', req:'Xử lý vi phạm, khiếu nại công bằng, đúng quy trình, báo Nhân sự kịp thời', basis:'Biên bản, hồ sơ', max:5},
-];
-const EVAL_LM_HR_NOTES = [
-  {k:'hn1', t:'Điểm mạnh trong quản lý con người'},
-  {k:'hn2', t:'Điểm cần cải thiện, đào tạo thêm'},
-];
-const EVAL_LM_TITLES = [
-  {v:'Quản lý Xuất sắc', std:'Từ 90 điểm, có thành tích nổi bật và không bị kỷ luật trong kỳ'},
-  {v:'Quản lý Tiên tiến', std:'Từ 80 đến dưới 90 điểm và không bị kỷ luật trong kỳ'},
-  {v:'Chưa đạt danh hiệu', std:'Dưới 80 điểm hoặc bị kỷ luật trong kỳ'},
-];
-const EVAL_LEVELS_STAFF = [
-  ['Xuất sắc','90 - 100%','Thường xuyên vượt yêu cầu, là gương cho người khác'],
-  ['Tốt','80 - dưới 90%','Đạt đầy đủ yêu cầu, có lúc vượt'],
-  ['Khá','65 - dưới 80%','Đạt phần lớn yêu cầu, đôi khi cần nhắc nhở'],
-  ['Cần cải thiện','Dưới 65%','Chưa ổn định, phải nhắc nhở nhiều lần'],
-];
-const EVAL_LEVELS_LM = [
-  ['Xuất sắc','90 - 100%','Thường xuyên vượt yêu cầu, là gương cho quản lý khác'],
-  ['Tốt','80 - dưới 90%','Đạt đầy đủ yêu cầu, có lúc vượt'],
-  ['Khá','65 - dưới 80%','Đạt phần lớn yêu cầu, còn vài điểm phải nhắc'],
-  ['Cần cải thiện','Dưới 65%','Chưa ổn định, ảnh hưởng đến kết quả bộ phận'],
-];
+const EVAL_DEFAULT_FORMS = {
+  staff: {
+    name:'Phiếu Nhân viên',
+    heading:'PHIẾU ĐÁNH GIÁ NHÂN VIÊN XUẤT SẮC / NHÂN VIÊN TIÊN TIẾN',
+    crit:[
+      {g:'A', name:'Kết quả công việc', items:[
+        {k:'s1', name:'Đúng quy trình', req:'Làm đúng quy trình của bộ phận và tiêu chuẩn thương hiệu. Không bỏ bước, kể cả khi đông khách', max:10},
+        {k:'s2', name:'Độ chính xác', req:'Ít sai sót, tự kiểm tra trước khi bàn giao. Không bị khách phàn nàn do lỗi cá nhân', max:8},
+        {k:'s3', name:'Khối lượng', req:'Hoàn thành đủ việc được giao trong ca. Sẵn sàng nhận thêm việc khi cao điểm hoặc thiếu người', max:8},
+        {k:'s4', name:'Tiến độ', req:'Xong việc đúng thời hạn, biết sắp xếp thứ tự ưu tiên. Báo sớm cho Quản lý nếu có thể chậm', max:6},
+        {k:'s5', name:'Kỹ năng nghiệp vụ', req:'Nắm vững công việc, dùng thành thạo thiết bị, phần mềm. Tự xử lý được tình huống thường gặp', max:8},
+      ]},
+      {g:'B', name:'Phục vụ khách (*)', items:[
+        {k:'s6', name:'Thái độ phục vụ', req:'Chào hỏi, mỉm cười, lắng nghe. Giữ thái độ lịch sự trong mọi tình huống', max:8},
+        {k:'s7', name:'Đáp ứng yêu cầu', req:'Phản hồi nhanh, làm đến cùng yêu cầu của khách. Chủ động nhận ra điều khách cần', max:6},
+        {k:'s8', name:'Xử lý phàn nàn', req:'Bình tĩnh, xin lỗi, xử lý trong quyền hạn và báo ngay cho Quản lý khi vượt quyền hạn', max:6},
+      ]},
+      {g:'C', name:'Hợp tác', items:[
+        {k:'s9', name:'Hỗ trợ đồng nghiệp', req:'Giúp đỡ khi đồng nghiệp cần, hướng dẫn nhân viên mới, phối hợp tốt với bộ phận khác', max:5},
+        {k:'s10', name:'Giao tiếp, bàn giao', req:'Trao đổi tôn trọng, rõ ràng. Bàn giao ca đầy đủ, không để sót việc', max:5},
+      ]},
+      {g:'D', name:'Kỷ luật và an toàn', items:[
+        {k:'s11', name:'Chuyên cần', req:'Đi làm đúng ca, đúng giờ. Xin nghỉ, đổi ca đúng quy định và báo trước', max:6},
+        {k:'s12', name:'Đồng phục, tác phong', req:'Đồng phục sạch, đủ thẻ tên. Tóc, móng, vệ sinh cá nhân đúng tiêu chuẩn', max:4},
+        {k:'s13', name:'Nội quy, ứng xử', req:'Chấp hành nội quy và quy tắc ứng xử. Bảo mật thông tin của khách và khách sạn', max:4},
+        {k:'s14', name:'An toàn', req:'Tuân thủ an toàn lao động, phòng cháy chữa cháy và an toàn thực phẩm (nếu liên quan). Báo ngay khi thấy nguy cơ', max:3},
+        {k:'s15', name:'Tài sản, tiết kiệm', req:'Giữ gìn trang thiết bị, dùng tiết kiệm điện, nước và vật tư', max:3},
+      ]},
+      {g:'E', name:'Phát triển và đóng góp', items:[
+        {k:'s16', name:'Học hỏi', req:'Tham gia đủ các khóa đào tạo, áp dụng được vào công việc. Tiếp thu góp ý và sửa đổi', max:4},
+        {k:'s17', name:'Sáng kiến', req:'Đề xuất cách làm tốt hơn, tiết kiệm hơn hoặc giúp khách hài lòng hơn', max:3},
+        {k:'s18', name:'Hoạt động chung', req:'Tham gia hoạt động của khách sạn, góp phần giữ hình ảnh đẹp của Legacy Yên Tử', max:3},
+      ]},
+    ],
+    critNote:'(*) Với vị trí không trực tiếp phục vụ khách, chấm mục B theo chất lượng hỗ trợ các bộ phận khác (khách hàng nội bộ).',
+    cond:[
+      {k:'c1', t:'Đã làm việc từ {M} tháng trở lên tính đến ngày đánh giá'},
+      {k:'c2', t:'Không bị xử lý kỷ luật lao động trong kỳ'},
+      {k:'c3', t:'Không nghỉ việc không phép trong kỳ'},
+      {k:'c4', t:'Hoàn thành các khóa đào tạo bắt buộc'},
+    ],
+    notes:[
+      {k:'n1', t:'Thành tích nổi bật 1 (việc gì, khi nào, kết quả)'},
+      {k:'n2', t:'Thành tích nổi bật 2 (việc gì, khi nào, kết quả)'},
+      {k:'n3', t:'Lời khen, ghi nhận (của khách, đồng nghiệp, cấp trên)'},
+      {k:'n4', t:'Sáng kiến, đóng góp (nội dung, hiệu quả)'},
+      {k:'n5', t:'Điểm mạnh'},
+      {k:'n6', t:'Điểm cần cải thiện'},
+      {k:'n7', t:'Hướng phát triển kỳ tới (đào tạo, vị trí phù hợp)'},
+      {k:'n8', t:'Lý do đề xuất danh hiệu'},
+    ],
+    titles:[
+      {v:'Nhân viên Xuất sắc', std:'Từ 90 điểm, đủ điều kiện ở mục II và có ít nhất 1 thành tích nổi bật'},
+      {v:'Nhân viên Tiên tiến', std:'Từ 80 đến dưới 90 điểm và đủ điều kiện ở mục II'},
+      {v:'Chưa đạt danh hiệu', std:'Dưới 80 điểm hoặc thiếu điều kiện ở mục II'},
+    ],
+    levels:[
+      ['Xuất sắc','90 - 100%','Thường xuyên vượt yêu cầu, là gương cho người khác'],
+      ['Tốt','80 - dưới 90%','Đạt đầy đủ yêu cầu, có lúc vượt'],
+      ['Khá','65 - dưới 80%','Đạt phần lớn yêu cầu, đôi khi cần nhắc nhở'],
+      ['Cần cải thiện','Dưới 65%','Chưa ổn định, phải nhắc nhở nhiều lần'],
+    ],
+  },
+  lm: {
+    name:'Phiếu Line Manager',
+    heading:'PHIẾU ĐÁNH GIÁ LINE MANAGER',
+    crit:[
+      {g:'A', name:'Kết quả bộ phận', items:[
+        {k:'m1', name:'Mục tiêu, kế hoạch', req:'Hoàn thành chỉ tiêu và công việc bộ phận được giao trong kỳ', max:15},
+        {k:'m2', name:'Chi phí, tài sản', req:'Kiểm soát chi phí, vật tư trong ngân sách. Quản lý tốt trang thiết bị', max:10},
+      ]},
+      {g:'B', name:'Chất lượng dịch vụ', items:[
+        {k:'m3', name:'Duy trì tiêu chuẩn', req:'Bộ phận làm đúng quy trình, tiêu chuẩn thương hiệu. Có kiểm tra định kỳ', max:8},
+        {k:'m4', name:'Xử lý tình huống', req:'Giải quyết phàn nàn, sự cố kịp thời và có biện pháp tránh lặp lại', max:7},
+      ]},
+      {g:'C', name:'Lãnh đạo đội ngũ', items:[
+        {k:'m5', name:'Phân công, giám sát', req:'Giao việc rõ ràng, hợp lý, theo dõi đến khi hoàn thành', max:8},
+        {k:'m6', name:'Hướng dẫn, phản hồi', req:'Hướng dẫn công việc, góp ý và ghi nhận nhân viên thường xuyên', max:6},
+        {k:'m7', name:'Quyết định, trách nhiệm', req:'Ra quyết định kịp thời, chịu trách nhiệm về kết quả của bộ phận', max:6},
+      ]},
+      {g:'D', name:'Phối hợp và cải tiến', items:[
+        {k:'m8', name:'Phối hợp', req:'Chia sẻ thông tin, hỗ trợ bộ phận khác, báo cáo đúng hạn', max:5},
+        {k:'m9', name:'Cải tiến', req:'Có sáng kiến được áp dụng, mang lại kết quả cụ thể', max:5},
+      ]},
+    ],
+    notes:[
+      {k:'n1', t:'Thành tích nổi bật của cá nhân, bộ phận'},
+      {k:'n2', t:'Điểm mạnh trong quản lý'},
+      {k:'n3', t:'Điểm cần cải thiện'},
+      {k:'n4', t:'Hướng phát triển kỳ tới'},
+      {k:'n5', t:'Lý do đề xuất danh hiệu'},
+    ],
+    hrStats:[
+      {k:'st1', t:'Số nhân viên đầu kỳ / cuối kỳ'},
+      {k:'st2', t:'Tỷ lệ hoàn thành đào tạo (%)'},
+      {k:'st3', t:'Số nhân viên nghỉ việc'},
+      {k:'st4', t:'Số vụ vi phạm kỷ luật'},
+      {k:'st5', t:'Tỷ lệ nghỉ việc (%)'},
+      {k:'st6', t:'Số khiếu nại nội bộ'},
+    ],
+    hrCrit:[
+      {k:'h1', name:'Gương mẫu', req:'Bản thân chấp hành nội quy, quy tắc ứng xử, không bị kỷ luật', basis:'Hồ sơ nhân sự', max:5},
+      {k:'h2', name:'Công, ca, phép', req:'Xếp lịch, duyệt công và phép đúng quy định, gửi đúng hạn', basis:'Bảng công, lịch ca', max:5},
+      {k:'h3', name:'Tuyển dụng, đánh giá', req:'Phỏng vấn, đánh giá thử việc và đánh giá định kỳ đúng hạn', basis:'Phiếu đánh giá', max:5},
+      {k:'h4', name:'Đào tạo', req:'Kèm cặp nhân viên mới, bố trí để nhân viên tham gia đào tạo', basis:'Hồ sơ đào tạo', max:5},
+      {k:'h5', name:'Gắn kết, giữ chân', req:'Xây dựng môi trường tích cực, quan tâm nhân viên, hạn chế nghỉ việc', basis:'Tỷ lệ nghỉ việc, khảo sát', max:5},
+      {k:'h6', name:'Quan hệ lao động', req:'Xử lý vi phạm, khiếu nại công bằng, đúng quy trình, báo Nhân sự kịp thời', basis:'Biên bản, hồ sơ', max:5},
+    ],
+    hrNotes:[
+      {k:'hn1', t:'Điểm mạnh trong quản lý con người'},
+      {k:'hn2', t:'Điểm cần cải thiện, đào tạo thêm'},
+    ],
+    titles:[
+      {v:'Quản lý Xuất sắc', std:'Từ 90 điểm, có thành tích nổi bật và không bị kỷ luật trong kỳ'},
+      {v:'Quản lý Tiên tiến', std:'Từ 80 đến dưới 90 điểm và không bị kỷ luật trong kỳ'},
+      {v:'Chưa đạt danh hiệu', std:'Dưới 80 điểm hoặc bị kỷ luật trong kỳ'},
+    ],
+    levels:[
+      ['Xuất sắc','90 - 100%','Thường xuyên vượt yêu cầu, là gương cho quản lý khác'],
+      ['Tốt','80 - dưới 90%','Đạt đầy đủ yêu cầu, có lúc vượt'],
+      ['Khá','65 - dưới 80%','Đạt phần lớn yêu cầu, còn vài điểm phải nhắc'],
+      ['Cần cải thiện','Dưới 65%','Chưa ổn định, ảnh hưởng đến kết quả bộ phận'],
+    ],
+  },
+};
 const EVAL_STATUS = {
-  none:      {t:'Chưa làm',      c:'var(--ink-muted)', bg:'rgba(110,118,129,.15)'},
-  draft:     {t:'Đang làm',      c:'var(--info)',      bg:'rgba(126,182,232,.14)'},
-  returned:  {t:'Trả lại',       c:'var(--danger)',    bg:'rgba(229,115,115,.14)'},
-  submitted: {t:'Đang xem xét',  c:'var(--warning)',   bg:'rgba(232,185,116,.16)'},
-  approved:  {t:'Đã duyệt',      c:'var(--success)',   bg:'rgba(126,198,153,.15)'},
+  none:       {t:'Chưa làm',        c:'var(--ink-muted)', bg:'rgba(110,118,129,.15)'},
+  draft:      {t:'Đang làm',        c:'var(--info)',      bg:'rgba(126,182,232,.14)'},
+  returned:   {t:'Trả lại',         c:'var(--danger)',    bg:'rgba(229,115,115,.14)'},
+  submitted:  {t:'Đang xem xét',    c:'var(--warning)',   bg:'rgba(232,185,116,.16)'},
+  hrApproved: {t:'Chờ duyệt cuối',  c:'var(--purple)',    bg:'rgba(183,148,212,.16)'},
+  approved:   {t:'Đã duyệt',        c:'var(--success)',   bg:'rgba(126,198,153,.15)'},
 };
 
 /* ---------- helpers ---------- */
+function _evClone(o){ return JSON.parse(JSON.stringify(o)); }
 function _evSafe(s){ return String(s||'').replace(/[^A-Za-z0-9_-]/g,'_'); }
 function _evCampDocId(campId){ return 'evalr_'+_evSafe(campId); }
 function _evSheetDocId(campId, deptId){ return 'evals_'+_evSafe(campId)+'__'+_evSafe(deptId||'none'); }
 function _evIsAdmin(){ return typeof window.isAdmin==='function' && window.isAdmin(); }
+function _evMyUid(){ return window.currentUser?.uid || ''; }
+function _evMyEmail(){ return (window.currentUser?.email||'').toLowerCase(); }
+function _evUserName(){ return window.currentUserData?.displayName || window.currentUser?.email || ''; }
+// Mẫu phiếu toàn cục (admin sửa) — fallback mặc định
+function _evGlobalForms(){
+  const f = window._evalCfg?.forms || {};
+  return { staff: f.staff || EVAL_DEFAULT_FORMS.staff, lm: f.lm || EVAL_DEFAULT_FORMS.lm };
+}
+// Mẫu dùng cho 1 đợt: đợt chụp lại mẫu lúc tạo → sửa mẫu sau không làm hỏng bài đã chấm
+function _evForm(camp, type){
+  return (camp && camp.forms && camp.forms[type]) || _evGlobalForms()[type];
+}
+function _evCritItems(def){ const a=[]; (def.crit||[]).forEach(g=>(g.items||[]).forEach(i=>a.push(i))); return a; }
+function _evMax(list){ return Math.round(list.reduce((s,i)=>s+(parseFloat(i.max)||0),0)*10)/10; }
 // null = admin (tất cả BP); [] = không BP nào
 window._evalAllowedDepts = function(){
   if(_evIsAdmin()) return null;
@@ -25541,7 +25574,6 @@ window._evalAllowedDepts = function(){
 };
 function _evCanSeeDept(deptId){ const a=window._evalAllowedDepts(); return a===null || a.includes(deptId); }
 function _evCanFill(){ return _evIsAdmin() || window.canDo('perfReview','edit'); }
-function _evUserName(){ return window.currentUserData?.displayName || window.currentUser?.email || ''; }
 function _evSheets(campId){
   const out = {};
   Object.values(window._evalSheetDocs).forEach(d=>{
@@ -25553,16 +25585,17 @@ function _evSheet(campId, empId){ return _evSheets(campId)[empId] || null; }
 function _evStatus(sh){ return sh && sh.status ? sh.status : 'none'; }
 function _evNum(v){ const n=parseFloat(String(v??'').replace(',','.')); return isNaN(n)?null:n; }
 function _evSum(obj, keys){ let s=0; keys.forEach(k=>{ const n=_evNum((obj||{})[k]); if(n!==null) s+=n; }); return Math.round(s*10)/10; }
-function _evCritKeys(crit){ const ks=[]; crit.forEach(g=>g.items.forEach(i=>ks.push(i.k))); return ks; }
-function _evTotals(sh){
-  if(!sh) return {mgr:0,hr:0,total:0};
+function _evTotals(sh, camp){
+  if(!sh) return {mgr:0,hr:0,total:0,max:100};
+  const def=_evForm(camp, sh.form==='lm'?'lm':'staff');
+  const mi=_evCritItems(def);
+  const mgr=_evSum(sh.sc, mi.map(i=>i.k));
   if(sh.form==='lm'){
-    const mgr=_evSum(sh.sc,_evCritKeys(EVAL_LM_CRIT));
-    const hr=_evSum((sh.hr||{}).sc, EVAL_LM_HR_CRIT.map(i=>i.k));
-    return {mgr, hr, total:Math.round((mgr+hr)*10)/10};
+    const hi=def.hrCrit||[];
+    const hr=_evSum((sh.hr||{}).sc, hi.map(i=>i.k));
+    return {mgr, hr, total:Math.round((mgr+hr)*10)/10, mgrMax:_evMax(mi), hrMax:_evMax(hi), max:_evMax(mi)+_evMax(hi)};
   }
-  const t=_evSum(sh.sc,_evCritKeys(EVAL_STAFF_CRIT));
-  return {mgr:t,hr:0,total:t};
+  return {mgr, hr:0, total:mgr, mgrMax:_evMax(mi), hrMax:0, max:_evMax(mi)};
 }
 function _evGuessForm(e){
   const r = (e.role||'')+' '+(e.roleVN||'');
@@ -25576,21 +25609,53 @@ function _evDocSizeWarn(obj, label){
   }catch(_){}
   return true;
 }
+function _evRoman(n){ return ['I','II','III','IV','V','VI','VII','VIII'][n-1]||String(n); }
+
+/* ---------- Người duyệt cuối ---------- */
+// Trả về người duyệt cuối cho 1 NV (rule đầu tiên khớp), hoặc null = admin duyệt là xong
+function _evFinalApproverFor(empId, form){
+  const e = empById(empId); if(!e) return null;
+  const rules = window._evalCfg?.finalApprovers || [];
+  for(const r of rules){
+    if(!r || !r.uid) continue;
+    if((r.empIds||[]).includes(empId) || (r.depts||[]).includes(e.deptId) || (r.forms||[]).includes(form)){
+      return {uid:r.uid, email:r.email||'', name:r.name||r.email||''};
+    }
+  }
+  return null;
+}
+function _evIsMe(ap){ return !!ap && ((ap.uid && ap.uid===_evMyUid()) || (ap.email && ap.email.toLowerCase()===_evMyEmail())); }
+window._evIsFinalApproverMe = function(){
+  return (window._evalCfg?.finalApprovers||[]).some(r=>_evIsMe(r));
+};
+// NV này có hiện cho user hiện tại không
+function _evCanSeeRow(m, sh){
+  if(_evCanSeeDept(m.deptId) && (_evIsAdmin() || window.canDo('perfReview'))) return true;
+  return !!(sh && sh.finalBy && _evIsMe(sh.finalBy) && ['hrApproved','approved'].includes(sh.status));
+}
 
 /* ---------- realtime: gọi từ listener hrdata ---------- */
 window._evalOnDocChange = function(change){
   const id = change.doc.id;
-  if(change.type === 'removed'){
+  if(id === EVAL_CFG_DOC){
+    window._evalCfg = change.type==='removed' ? null : (change.doc.data()||{});
+    // Người duyệt cuối không có quyền Performance Review vẫn thấy menu
+    try{
+      if(!_evIsAdmin() && window._evIsFinalApproverMe()){
+        const nav=document.querySelector('.nav-item[data-page="perfReview"]'); if(nav) nav.style.display='';
+      }
+    }catch(_){}
+  } else if(change.type === 'removed'){
     if(id.startsWith('evalr_')){ Object.keys(window._evalCamps).forEach(k=>{ if(_evCampDocId(k)===id) delete window._evalCamps[k]; }); }
     else delete window._evalSheetDocs[id];
   } else {
     const d = change.doc.data() || {};
     if(id.startsWith('evalr_')){ if(d.id) window._evalCamps[d.id] = d; }
-    else window._evalSheetDocs[id] = d;
+    else { window._evalSheetDocs[id] = d; _evSyncApprovedKpi(d); }
   }
   clearTimeout(window._evalRerenderT);
   window._evalRerenderT = setTimeout(()=>{
-    if(document.getElementById('evalOverlay')) return; // đang mở bài → không render đè
+    if(document.getElementById('evalOverlay') || document.getElementById('evalFE')) return; // đang mở bài/mẫu → không render đè
     if(document.getElementById('modal')?.classList.contains('open')) return;
     if(typeof currentPage!=='undefined' && (currentPage==='perfReview' || currentPage==='employee-profile')){
       const fn=(window._renderMap||{})[currentPage]; const main=document.getElementById('mainContent');
@@ -25598,8 +25663,34 @@ window._evalOnDocChange = function(change){
     }
   }, 300);
 };
+// Người duyệt cuối (không phải admin) duyệt xong → máy admin tự ghi bản ghi điểm + hồ sơ NV
+function _evSyncApprovedKpi(doc){
+  if(!_evIsAdmin() || !doc || !doc.sheets || !doc.campId) return;
+  const camp = window._evalCamps[doc.campId]; if(!camp) return;
+  Object.entries(doc.sheets).forEach(([eid, sh])=>{
+    if(sh && sh.status==='approved' && !sh.kpiSynced){
+      const key=doc.campId+'|'+eid;
+      window._evKpiSyncing = window._evKpiSyncing || {};
+      if(window._evKpiSyncing[key]) return;
+      window._evKpiSyncing[key]=1;
+      setTimeout(()=>{
+        _evUpsertKpi(camp, eid, sh);
+        const s2={...sh, kpiSynced:true};
+        _evWriteSheet(doc.campId, doc.deptId, eid, s2).finally(()=>{ delete window._evKpiSyncing[key]; });
+      }, 500);
+    }
+  });
+}
 
 /* ---------- ghi Firestore ---------- */
+function _evWriteCfg(cfg){
+  cfg._evalAt = Date.now();
+  window._evalCfg = cfg;
+  if(!_evDocSizeWarn(cfg,'Cấu hình đánh giá')) return Promise.resolve(false);
+  if(!window.fbDb) return Promise.resolve(false);
+  return window.fbDb.collection('hrdata').doc(EVAL_CFG_DOC).set(_sanitizeForFirebase(cfg))
+    .then(()=>true).catch(err=>{ console.error('[eval] cfg',err); toast('❌ Lưu cấu hình thất bại: '+err.message,'error'); return false; });
+}
 function _evWriteCamp(camp){
   camp._evalAt = Date.now();
   window._evalCamps[camp.id] = camp;
@@ -25636,10 +25727,11 @@ function _evDeleteSheet(campId, deptId, empId){
 function _evKpiId(campId, empId){ return 'ev_'+_evSafe(campId)+'_'+_evSafe(empId); }
 function _evUpsertKpi(camp, empId, sh){
   const id = _evKpiId(camp.id, empId);
-  const tot = _evTotals(sh);
+  const tot = _evTotals(sh, camp);
+  const score = tot.max ? Math.round(tot.total/tot.max*1000)/10 : tot.total; // quy về thang 100
   const rec = {
     id, empId, period: camp.period || camp.name || String(camp.year),
-    reviewType: sh.title || '', score: tot.total,
+    reviewType: sh.title || '', score,
     reviewer: sh.filledByName || '',
     notes: (sh.title?('Danh hiệu: '+sh.title+' · '):'') + (camp.name||''),
     date: (camp.year||new Date().getFullYear())+'-01-01',
@@ -25686,26 +25778,39 @@ function _evPendingCount(){
   });
   return n;
 }
+function _evMyFinalPending(){
+  let n=0;
+  Object.values(window._evalCamps).forEach(c=>{
+    Object.values(_evSheets(c.id)).forEach(sh=>{ if(sh.status==='hrApproved' && _evIsMe(sh.finalBy)) n++; });
+  });
+  return n;
+}
 
 window.renderEvalTab = function(main){
   const isAdm = _evIsAdmin();
   const allowed = window._evalAllowedDepts();
   const camps = Object.values(window._evalCamps)
-    .filter(c=> isAdm || Object.values(c.members||{}).some(m=>_evCanSeeDept(m.deptId)))
+    .filter(c=>{
+      if(isAdm) return true;
+      const sh=_evSheets(c.id);
+      return Object.entries(c.members||{}).some(([eid,m])=>_evCanSeeRow(m, sh[eid]));
+    })
     .sort((a,b)=>(b.createdAt||0)-(a.createdAt||0));
   let sel = window._evalCampSel && camps.find(c=>c.id===window._evalCampSel) ? window._evalCampSel : (camps[0]?.id||'');
   window._evalCampSel = sel;
   const camp = camps.find(c=>c.id===sel);
+  const isFinal = window._evIsFinalApproverMe();
+  const myFinal = _evMyFinalPending();
 
   let body = '';
-  if(!isAdm && Array.isArray(allowed) && allowed.length===0){
+  if(!isAdm && !isFinal && Array.isArray(allowed) && allowed.length===0){
     body = `<div class="empty-state"><h3>Chưa được phân bộ phận</h3><p>Admin cần tick bộ phận cho tài khoản này ở mục Performance Review trong Account Management.</p></div>`;
   } else if(!camps.length){
     body = `<div class="empty-state"><h3>Chưa có đợt đánh giá</h3><p>${isAdm?'Bấm "＋ Tạo đợt đánh giá" để bắt đầu.':'Khi Nhân sự mở đợt đánh giá, danh sách nhân viên sẽ hiện ở đây.'}</p></div>`;
   } else {
     const campChips = camps.map(c=>{
-      const sh=_evSheets(c.id); const mem=Object.entries(c.members||{}).filter(([,m])=>_evCanSeeDept(m.deptId));
-      const done=mem.filter(([id])=>['submitted','approved'].includes(_evStatus(sh[id]))).length;
+      const sh=_evSheets(c.id); const mem=Object.entries(c.members||{}).filter(([eid,m])=>isAdm||_evCanSeeRow(m, sh[eid]));
+      const done=mem.filter(([id])=>['submitted','hrApproved','approved'].includes(_evStatus(sh[id]))).length;
       return `<button class="status-chip ${c.id===sel?'active':''}" style="${c.id===sel?'color:var(--accent)':''}" onclick="window._evalCampSel='${c.id}';render()">
         ${c.status==='closed'?'🔒 ':''}${escapeHtml(c.name)} <span class="status-chip-count">${done}/${mem.length}</span></button>`;
     }).join('');
@@ -25717,13 +25822,16 @@ window.renderEvalTab = function(main){
       <div class="topbar-left">
         <div class="crumb">Phát triển · <span>Performance Review</span></div>
         <h1 class="page-title">Performance <em>Review</em></h1>
-        <div class="page-sub">Bài đánh giá danh hiệu theo bộ phận${isAdm?'':' · chỉ hiện nhân viên thuộc bộ phận bạn được phân'}</div>
+        <div class="page-sub">Bài đánh giá danh hiệu theo bộ phận${isAdm?'':' · chỉ hiện nhân viên bạn được phân'}</div>
       </div>
       <div class="topbar-actions">
-        ${isAdm?`<button class="btn btn-primary" onclick="_evEditCamp()">＋ Tạo đợt đánh giá</button>`:''}
+        ${isAdm?`<button class="btn" onclick="_evOpenFormEditor()">📝 Sửa mẫu phiếu</button>
+        <button class="btn" onclick="_evOpenApprovers()">👤 Người duyệt cuối (${(window._evalCfg?.finalApprovers||[]).length})</button>
+        <button class="btn btn-primary" onclick="_evEditCamp()">＋ Tạo đợt đánh giá</button>`:''}
       </div>
     </div>
     ${window._evalTabsHTML('eval')}
+    ${myFinal?`<div style="padding:10px 14px;border:1px solid rgba(183,148,212,.45);background:rgba(183,148,212,.1);border-radius:8px;margin-bottom:14px;font-size:13px">🖊️ Bạn có <b>${myFinal}</b> bài <b>chờ duyệt cuối</b>. Bấm lọc "Chờ duyệt cuối" để xem.</div>`:''}
     ${body}`;
 };
 
@@ -25733,9 +25841,8 @@ function _evCampBody(camp){
   const f = window._evalStatusFilter || 'all';
   const q = (window._evalSearch||'').toLowerCase();
   const rows = Object.entries(camp.members||{})
-    .filter(([,m])=>_evCanSeeDept(m.deptId))
     .map(([eid,m])=>({eid, m, e:empById(eid), sh:sheets[eid]}))
-    .filter(x=>x.e);
+    .filter(x=>x.e && (isAdm || _evCanSeeRow(x.m, x.sh)));
   const cnt = {all:rows.length};
   Object.keys(EVAL_STATUS).forEach(s=>cnt[s]=rows.filter(x=>_evStatus(x.sh)===s).length);
   cnt.draft += cnt.returned;
@@ -25754,16 +25861,18 @@ function _evCampBody(camp){
       <div class="card-title" style="font-size:16px;margin-bottom:8px">${escapeHtml(deptName(did))} <span style="font-size:12px;color:var(--ink-muted);font-family:inherit">· ${byDept[did].length} NV</span></div>
       <table class="tbl"><thead><tr><th>Nhân viên</th><th>Phiếu</th><th>Trạng thái</th><th style="text-align:right">Điểm</th><th>Danh hiệu</th><th></th></tr></thead><tbody>
       ${byDept[did].sort((a,b)=>(a.e.name||'').localeCompare(b.e.name||'')).map(x=>{
-        const st=_evStatus(x.sh); const S=EVAL_STATUS[st]; const tot=_evTotals(x.sh);
-        const editable = camp.status!=='closed' && canFill && ['none','draft','returned'].includes(st);
-        const btnLabel = isAdm ? (st==='submitted'?'🔎 Xem & duyệt':(st==='none'?'Mở bài':'Mở bài')) : (editable?(st==='none'?'✍️ Làm bài':'✍️ Tiếp tục'):'👁 Xem');
+        const st=_evStatus(x.sh); const S=EVAL_STATUS[st]; const tot=_evTotals(x.sh, camp);
+        const editable = camp.status!=='closed' && canFill && _evCanSeeDept(x.m.deptId) && ['none','draft','returned'].includes(st);
+        const iAmFinal = st==='hrApproved' && _evIsMe(x.sh?.finalBy);
+        const btnLabel = iAmFinal ? '🖊️ Duyệt cuối' : isAdm ? (st==='submitted'?'🔎 Xem & duyệt':'Mở bài') : (editable?(st==='none'?'✍️ Làm bài':'✍️ Tiếp tục'):'👁 Xem');
+        const finalInfo = (st==='hrApproved'||st==='approved') && x.sh?.finalBy ? `<div style="font-size:11px;color:var(--ink-muted);margin-top:3px">Duyệt cuối: ${escapeHtml(x.sh.finalBy.name||x.sh.finalBy.email)}</div>` : '';
         return `<tr style="cursor:pointer" onclick="_evOpenSheet('${camp.id}','${x.eid}')">
-          <td><div class="cell-emp-name">${escapeHtml(x.e.name)}</div><div class="cell-emp-meta">${escapeHtml(x.e.code||'')} · ${escapeHtml(x.e.role||'')}</div></td>
+          <td><div class="cell-emp">${x.e.photo?`<img src="${x.e.photo}" alt="" style="width:38px;height:38px;border-radius:50%;object-fit:cover;flex-shrink:0">`:`<div style="width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:${colorOf(x.e.id)};color:#fff;font-size:12px;font-weight:600;flex-shrink:0">${initials(x.e.name)}</div>`}<div><div class="cell-emp-name">${escapeHtml(x.e.name)}</div><div class="cell-emp-meta">${escapeHtml(x.e.code||'')} · ${escapeHtml(x.e.role||'')}</div></div></div></td>
           <td><span style="font-size:11.5px">${x.m.form==='lm'?'👔 Line Manager':'🧑 Nhân viên'}</span></td>
-          <td><span class="badge" style="background:${S.bg};color:${S.c}">${S.t}</span>${st==='returned'&&x.sh.returnNote?`<div style="font-size:11px;color:var(--danger);margin-top:3px">${escapeHtml(x.sh.returnNote)}</div>`:''}</td>
-          <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${st==='none'?'—':tot.total}</td>
+          <td><span class="badge" style="background:${S.bg};color:${S.c}">${S.t}</span>${finalInfo}${st==='returned'&&x.sh.returnNote?`<div style="font-size:11px;color:var(--danger);margin-top:3px">${escapeHtml(x.sh.returnNote)}</div>`:''}</td>
+          <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${st==='none'?'—':tot.total+(tot.max&&tot.max!==100?`<span style="color:var(--ink-muted);font-weight:400">/${tot.max}</span>`:'')}</td>
           <td>${x.sh?.title?escapeHtml(x.sh.title):'—'}</td>
-          <td style="text-align:right"><button class="btn" style="font-size:12px;padding:6px 10px" onclick="event.stopPropagation();_evOpenSheet('${camp.id}','${x.eid}')">${btnLabel}</button></td>
+          <td style="text-align:right"><button class="btn ${iAmFinal?'btn-primary':''}" style="font-size:12px;padding:6px 10px" onclick="event.stopPropagation();_evOpenSheet('${camp.id}','${x.eid}')">${btnLabel}</button></td>
         </tr>`;}).join('')}
       </tbody></table>
     </div>`).join('');
@@ -25775,12 +25884,13 @@ function _evCampBody(camp){
       </div>
       ${isAdm?`
         <button class="btn" onclick="_evPickMembers('${camp.id}')">👥 Chọn nhân viên (${Object.keys(camp.members||{}).length})</button>
+        <button class="btn" onclick="_evApplyFormsToCamp('${camp.id}')" title="Đợt này đang dùng mẫu phiếu lúc tạo đợt">🔄 Dùng mẫu mới nhất</button>
         <button class="btn" onclick="_evEditCamp('${camp.id}')">✏️ Sửa</button>
         <button class="btn" onclick="_evToggleCamp('${camp.id}')">${camp.status==='closed'?'🔓 Mở lại đợt':'🔒 Đóng đợt'}</button>
         <button class="btn btn-danger" onclick="_evDeleteCamp('${camp.id}')">🗑</button>`:''}
     </div>
     <div class="quick-filters" style="align-items:center">
-      ${chip('all','Tất cả')}${chip('none','Chưa làm')}${chip('draft','Đang làm')}${chip('submitted','Đang xem xét')}${chip('approved','Đã duyệt')}
+      ${chip('all','Tất cả')}${chip('none','Chưa làm')}${chip('draft','Đang làm')}${chip('submitted','Đang xem xét')}${chip('hrApproved','Chờ duyệt cuối')}${chip('approved','Đã duyệt')}
       <input placeholder="🔍 Tìm tên / mã NV..." value="${escapeHtml(window._evalSearch||'')}" oninput="window._evalSearch=this.value;clearTimeout(window._evST);window._evST=setTimeout(()=>{render();setTimeout(()=>{const i=document.getElementById('evSearch');if(i){i.focus();i.setSelectionRange(i.value.length,i.value.length);}},200)},300)" id="evSearch"
         style="margin-left:auto;background:var(--bg-card);border:1px solid var(--border);border-radius:7px;padding:7px 12px;color:var(--ink);font-family:inherit;font-size:13px;min-width:220px">
     </div>
@@ -25794,7 +25904,7 @@ window._evEditCamp = function(campId){
   const y = new Date().getFullYear();
   openModal(`
     <div class="modal-head"><div class="modal-title">${c?'Sửa':'Tạo'} <em>đợt đánh giá</em></div>
-      <div class="modal-sub">Sau khi tạo, bấm "Chọn nhân viên" để chọn những người được đánh giá trong đợt</div></div>
+      <div class="modal-sub">Đợt mới dùng mẫu phiếu hiện tại. Sau khi tạo, chọn những nhân viên được đánh giá.</div></div>
     <div class="form-grid">
       <div class="field full"><label>Tên đợt *</label><input id="ev_name" value="${escapeHtml(c?.name||('Danh hiệu năm '+y))}"></div>
       <div class="field"><label>Kỳ đánh giá *</label><input id="ev_period" value="${escapeHtml(c?.period||('Năm '+y))}" placeholder="VD: Năm 2026, Q4/2026"></div>
@@ -25811,12 +25921,19 @@ window._evSaveCamp = function(campId){
   const year=parseInt(document.getElementById('ev_year').value)||new Date().getFullYear();
   if(!name||!period){ toast('Nhập tên đợt và kỳ đánh giá','error'); return; }
   const isNew=!campId;
-  const c = isNew ? {id:'c'+Date.now().toString(36), createdAt:Date.now(), createdBy:_evUserName(), status:'open', members:{}} : {...window._evalCamps[campId]};
+  const c = isNew ? {id:'c'+Date.now().toString(36), createdAt:Date.now(), createdBy:_evUserName(), status:'open', members:{}, forms:_evClone(_evGlobalForms())} : {...window._evalCamps[campId]};
   Object.assign(c,{name,period,year});
-  _evWriteCamp(c).then(()=>{});
+  _evWriteCamp(c);
   window._evalCampSel = c.id;
   closeModal();
   if(isNew) setTimeout(()=>_evPickMembers(c.id), 150); else render();
+};
+window._evApplyFormsToCamp = function(campId){
+  const c=window._evalCamps[campId]; if(!c) return;
+  const n=Object.keys(_evSheets(campId)).length;
+  confirmDialog('Dùng mẫu phiếu mới nhất cho đợt "'+escapeHtml(c.name)+'"?',
+    (n?'Đợt đã có <b>'+n+'</b> bài. Điểm của tiêu chí đã bị xoá khỏi mẫu sẽ không còn được tính; tiêu chí mới thêm sẽ trống. ':'')+'Mẫu của các đợt khác không bị ảnh hưởng.',
+    ()=>{ const c2={...c, forms:_evClone(_evGlobalForms())}; _evWriteCamp(c2); render(); toast('✅ Đã cập nhật mẫu cho đợt'); }, false);
 };
 window._evToggleCamp = function(campId){
   const c={...window._evalCamps[campId]}; c.status = c.status==='closed'?'open':'closed';
@@ -25826,7 +25943,7 @@ window._evDeleteCamp = function(campId){
   const c=window._evalCamps[campId]; if(!c) return;
   const sh=_evSheets(campId);
   const approved = Object.values(sh).filter(s=>s.status==='approved').length;
-  confirmDialog('Xoá đợt "'+c.name+'"?', 'Xoá toàn bộ '+Object.keys(sh).length+' bài đánh giá của đợt này. '+(approved?approved+' bài đã duyệt sẽ bị gỡ khỏi hồ sơ NV và thống kê điểm. ':'')+'Không thể hoàn tác.', ()=>{
+  confirmDialog('Xoá đợt "'+escapeHtml(c.name)+'"?', 'Xoá toàn bộ '+Object.keys(sh).length+' bài đánh giá của đợt này. '+(approved?approved+' bài đã duyệt sẽ bị gỡ khỏi hồ sơ NV và thống kê điểm. ':'')+'Không thể hoàn tác.', ()=>{
     Object.entries(sh).forEach(([eid,s])=>{ if(s.status==='approved') _evRemoveKpi(c, eid); });
     const docIds = Object.keys(window._evalSheetDocs).filter(id=>window._evalSheetDocs[id]?.campId===campId);
     docIds.forEach(id=>{ delete window._evalSheetDocs[id]; if(window.fbDb) window.fbDb.collection('hrdata').doc(id).delete().catch(()=>{}); });
@@ -25836,28 +25953,30 @@ window._evDeleteCamp = function(campId){
   });
 };
 
-/* ---------- Admin: chọn nhân viên cho đợt ---------- */
-window._evPickMembers = function(campId){
-  const c = window._evalCamps[campId]; if(!c) return;
-  const mem = c.members||{};
-  const emps = (DB.employees||[]).filter(e=>getEffectiveStatus(e)!=='exit' || mem[e.id]);
+/* ---------- Admin: chọn nhân viên (dùng chung cho đợt + người duyệt cuối) ---------- */
+function _evEmpPickerHTML(selected, withForm, formOf){
+  const emps = (DB.employees||[]).filter(e=>getEffectiveStatus(e)!=='exit' || selected[e.id]);
   const byDept={};
   emps.forEach(e=>{ (byDept[e.deptId||'']=byDept[e.deptId||'']||[]).push(e); });
-  const groups = Object.keys(byDept).sort((a,b)=>deptName(a).localeCompare(deptName(b))).map(did=>{
+  return Object.keys(byDept).sort((a,b)=>deptName(a).localeCompare(deptName(b))).map(did=>{
     const list = byDept[did].sort((a,b)=>(a.name||'').localeCompare(b.name||''));
-    const allOn = list.every(e=>mem[e.id]);
+    const allOn = list.every(e=>selected[e.id]);
     return `<div class="ev-pk-grp" style="border:1px solid var(--border);border-radius:8px;margin-bottom:8px;overflow:hidden">
       <label style="display:flex;align-items:center;gap:8px;padding:8px 12px;background:rgba(212,165,116,.08);font-weight:600;font-size:13px;cursor:pointer">
         <input type="checkbox" ${allOn?'checked':''} onchange="this.closest('.ev-pk-grp').querySelectorAll('.ev-pk-cb').forEach(cb=>{if(cb.closest('.ev-pk-row').style.display!=='none')cb.checked=this.checked});_evPkCount()">
         ${escapeHtml(deptName(did))} <span style="font-weight:400;color:var(--ink-muted);font-size:12px">(${list.length})</span></label>
       ${list.map(e=>`<div class="ev-pk-row" data-s="${escapeHtml(((e.name||'')+' '+(e.code||'')+' '+(e.role||'')).toLowerCase())}" style="display:flex;align-items:center;gap:10px;padding:6px 12px 6px 30px;border-top:1px solid var(--border);font-size:13px">
-        <input type="checkbox" class="ev-pk-cb" value="${e.id}" data-dept="${e.deptId||''}" ${mem[e.id]?'checked':''} onchange="_evPkCount()">
+        <input type="checkbox" class="ev-pk-cb" value="${e.id}" data-dept="${e.deptId||''}" ${selected[e.id]?'checked':''} onchange="_evPkCount()">
         <div style="flex:1;min-width:0"><b style="font-weight:500">${escapeHtml(e.name)}</b> <span style="color:var(--ink-muted);font-size:11.5px">${escapeHtml(e.code||'')} · ${escapeHtml(e.role||'')}</span></div>
-        <select class="ev-pk-form" data-id="${e.id}" style="background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:4px 6px;color:var(--ink);font-size:12px">
-          ${(()=>{const fm=mem[e.id]?.form||_evGuessForm(e);return `<option value="staff" ${fm==='staff'?'selected':''}>🧑 Phiếu Nhân viên</option><option value="lm" ${fm==='lm'?'selected':''}>👔 Phiếu Line Manager</option>`;})()}
-        </select></div>`).join('')}
+        ${withForm?`<select class="ev-pk-form" data-id="${e.id}" style="background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:4px 6px;color:var(--ink);font-size:12px">
+          ${(()=>{const fm=formOf(e);return `<option value="staff" ${fm==='staff'?'selected':''}>🧑 Phiếu Nhân viên</option><option value="lm" ${fm==='lm'?'selected':''}>👔 Phiếu Line Manager</option>`;})()}
+        </select>`:''}</div>`).join('')}
     </div>`;
   }).join('');
+}
+window._evPickMembers = function(campId){
+  const c = window._evalCamps[campId]; if(!c) return;
+  const mem = c.members||{};
   openModal(`
     <div class="modal-head"><div class="modal-title">Chọn nhân viên <em>được đánh giá</em></div>
       <div class="modal-sub">${escapeHtml(c.name)} · tick người được đánh giá và chọn loại phiếu</div></div>
@@ -25865,7 +25984,7 @@ window._evPickMembers = function(campId){
       <input id="evPkSearch" placeholder="🔍 Tìm tên / mã / chức danh..." oninput="_evPkFilter(this.value)" style="flex:1;background:var(--bg-card);border:1px solid var(--border);border-radius:7px;padding:9px 12px;color:var(--ink);font-family:inherit;font-size:13px">
       <span id="evPkCount" style="font-size:12.5px;color:var(--accent);font-weight:600;white-space:nowrap"></span>
     </div>
-    <div style="max-height:58vh;overflow-y:auto">${groups}</div>
+    <div style="max-height:58vh;overflow-y:auto">${_evEmpPickerHTML(mem, true, e=>mem[e.id]?.form||_evGuessForm(e))}</div>
     <div class="modal-actions">
       <button class="btn" onclick="closeModal()">Huỷ</button>
       <button class="btn btn-primary" onclick="_evSaveMembers('${campId}')">Lưu danh sách</button>
@@ -25896,171 +26015,415 @@ window._evSaveMembers = function(campId){
   };
   if(removedWithData.length){
     closeModal();
-    confirmDialog('Bỏ '+removedWithData.length+' NV đã có bài?', 'Bài đánh giá của: '+removedWithData.map(id=>empById(id)?.name||id).join(', ')+' sẽ bị xoá.', doSave);
+    confirmDialog('Bỏ '+removedWithData.length+' NV đã có bài?', 'Bài đánh giá của: '+removedWithData.map(id=>escapeHtml(empById(id)?.name||id)).join(', ')+' sẽ bị xoá.', doSave);
   } else doSave();
+};
+
+/* =========================================================================
+   NGƯỜI DUYỆT CUỐI (admin cấu hình)
+   ========================================================================= */
+window._evOpenApprovers = async function(){
+  if(!_evIsAdmin()) return;
+  window._evUsers = window._evUsers || [];
+  try{
+    if(window.fbDb){
+      const snap = await window.fbDb.collection('users').get();
+      window._evUsers = snap.docs.map(d=>({uid:d.id, ...d.data()})).filter(u=>u._deleted!==true && u.email!==ADMIN_EMAIL && u.active!==false);
+    }
+  }catch(err){ console.warn('[eval] users',err); }
+  _evRenderApprovers();
+};
+function _evRenderApprovers(){
+  const rules = window._evalCfg?.finalApprovers || [];
+  const desc = r=>{
+    const p=[];
+    if((r.forms||[]).length) p.push('Phiếu: '+r.forms.map(f=>f==='lm'?'Line Manager':'Nhân viên').join(', '));
+    if((r.depts||[]).length) p.push('Bộ phận: '+r.depts.map(d=>deptName(d)).join(', '));
+    if((r.empIds||[]).length) p.push('NV: '+r.empIds.map(id=>empById(id)?.name||id).slice(0,6).join(', ')+(r.empIds.length>6?' … (+'+(r.empIds.length-6)+')':''));
+    return p.join(' · ') || '<span style="color:var(--danger)">Chưa chọn ai</span>';
+  };
+  openModal(`
+    <div class="modal-head"><div class="modal-title">Người <em>duyệt cuối</em></div>
+      <div class="modal-sub">Sau khi bạn (Nhân sự) bấm Đã duyệt, bài của những NV dưới đây sẽ chuyển sang <b>Chờ duyệt cuối</b> cho tài khoản được chọn. NV không thuộc ai → bạn duyệt là xong. Nếu 1 NV khớp nhiều dòng, dòng trên cùng được dùng.</div></div>
+    ${rules.length?rules.map((r,i)=>`<div class="cf-row">
+      <div class="cf-row-main"><div class="cf-row-label">👤 ${escapeHtml(r.name||r.email)} <span style="font-weight:400;color:var(--ink-muted);font-size:12px">${escapeHtml(r.email||'')}</span></div>
+      <div class="cf-row-meta" style="white-space:normal">${desc(r)}</div></div>
+      <div class="cf-row-actions">
+        ${i>0?`<button class="btn btn-icon" title="Lên trên" onclick="_evApMove(${i},-1)">↑</button>`:''}
+        <button class="btn btn-icon" title="Sửa" onclick="_evEditApprover(${i})">✏️</button>
+        <button class="btn btn-icon btn-danger" title="Xoá" onclick="_evDelApprover(${i})">🗑</button>
+      </div></div>`).join(''):'<div class="empty-state" style="padding:30px"><p>Chưa có người duyệt cuối — bạn duyệt là bài hoàn tất.</p></div>'}
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal();render()">Đóng</button>
+      <button class="btn btn-primary" onclick="_evEditApprover(-1)">＋ Thêm người duyệt cuối</button>
+    </div>`, true);
+}
+function _evCfgCopy(){ return _evClone(window._evalCfg || {}); }
+window._evApMove = function(i,d){ const cfg=_evCfgCopy(); const a=cfg.finalApprovers||[]; const j=i+d; if(j<0||j>=a.length) return; [a[i],a[j]]=[a[j],a[i]]; _evWriteCfg(cfg); _evRenderApprovers(); };
+window._evDelApprover = function(i){
+  const cfg=_evCfgCopy(); const r=(cfg.finalApprovers||[])[i]; if(!r) return;
+  if(!confirm('Bỏ '+(r.name||r.email)+' khỏi danh sách người duyệt cuối?\nBài đang "Chờ duyệt cuối" của người này vẫn giữ nguyên — bạn có thể duyệt thay.')) return;
+  cfg.finalApprovers.splice(i,1); _evWriteCfg(cfg); _evRenderApprovers();
+};
+window._evEditApprover = function(i){
+  const r = i>=0 ? (window._evalCfg?.finalApprovers||[])[i] : {uid:'',forms:[],depts:[],empIds:[]};
+  const users = window._evUsers||[];
+  const sel={}; (r.empIds||[]).forEach(id=>sel[id]=1);
+  openModal(`
+    <div class="modal-head"><div class="modal-title">${i>=0?'Sửa':'Thêm'} <em>người duyệt cuối</em></div>
+      <div class="modal-sub">Chọn tài khoản, rồi chọn NV mà tài khoản này duyệt cuối (theo loại phiếu, theo bộ phận, hoặc từng người)</div></div>
+    <div class="field" style="min-height:0;margin-bottom:12px"><label>Tài khoản duyệt cuối *</label>
+      <select id="evApUser">${users.length?'':`<option value="${escapeHtml(r.uid)}">${escapeHtml(r.name||r.email||'— không tải được danh sách tài khoản —')}</option>`}
+        <option value="">— Chọn tài khoản —</option>
+        ${users.map(u=>`<option value="${u.uid}" ${u.uid===r.uid?'selected':''}>${escapeHtml(u.displayName||u.email)} · ${escapeHtml(u.email||'')}</option>`).join('')}
+      </select></div>
+    <div style="font-size:12px;font-weight:600;color:var(--ink-muted);margin:6px 0">1. Theo loại phiếu</div>
+    <div style="display:flex;gap:16px;margin-bottom:10px;font-size:13px">
+      <label><input type="checkbox" class="evApForm" value="lm" ${(r.forms||[]).includes('lm')?'checked':''}> Tất cả phiếu Line Manager</label>
+      <label><input type="checkbox" class="evApForm" value="staff" ${(r.forms||[]).includes('staff')?'checked':''}> Tất cả phiếu Nhân viên</label>
+    </div>
+    <div style="font-size:12px;font-weight:600;color:var(--ink-muted);margin:6px 0">2. Theo bộ phận (mọi NV của bộ phận)</div>
+    <div style="display:flex;flex-wrap:wrap;gap:4px 12px;margin-bottom:10px;font-size:13px">
+      ${(DB.departments||[]).map(d=>`<label><input type="checkbox" class="evApDept" value="${d.id}" ${(r.depts||[]).includes(d.id)?'checked':''}> ${escapeHtml(d.name)}</label>`).join('')}
+    </div>
+    <div style="font-size:12px;font-weight:600;color:var(--ink-muted);margin:6px 0">3. Từng nhân viên cụ thể</div>
+    <div style="display:flex;gap:10px;align-items:center;margin-bottom:8px">
+      <input placeholder="🔍 Tìm tên / mã / chức danh..." oninput="_evPkFilter(this.value)" style="flex:1;background:var(--bg-card);border:1px solid var(--border);border-radius:7px;padding:8px 12px;color:var(--ink);font-family:inherit;font-size:13px">
+      <span id="evPkCount" style="font-size:12.5px;color:var(--accent);font-weight:600;white-space:nowrap"></span>
+    </div>
+    <div style="max-height:36vh;overflow-y:auto">${_evEmpPickerHTML(sel, false)}</div>
+    <div class="modal-actions">
+      <button class="btn" onclick="_evRenderApprovers()">← Quay lại</button>
+      <button class="btn btn-primary" onclick="_evSaveApprover(${i})">Lưu</button>
+    </div>`, true);
+  setTimeout(_evPkCount, 20);
+};
+window._evSaveApprover = function(i){
+  const uid=document.getElementById('evApUser').value;
+  if(!uid) return toast('Chọn tài khoản duyệt cuối','error');
+  const u=(window._evUsers||[]).find(x=>x.uid===uid);
+  const old = i>=0 ? (window._evalCfg?.finalApprovers||[])[i] : null;
+  const rule = {
+    uid, email: u?.email || old?.email || '', name: u?.displayName || u?.email || old?.name || '',
+    forms:[...document.querySelectorAll('.evApForm:checked')].map(x=>x.value),
+    depts:[...document.querySelectorAll('.evApDept:checked')].map(x=>x.value),
+    empIds:[...document.querySelectorAll('.ev-pk-cb:checked')].map(x=>x.value),
+  };
+  if(!rule.forms.length && !rule.depts.length && !rule.empIds.length) return toast('Chọn ít nhất 1 loại phiếu, bộ phận hoặc nhân viên','error');
+  const cfg=_evCfgCopy(); cfg.finalApprovers=cfg.finalApprovers||[];
+  if(i>=0) cfg.finalApprovers[i]=rule; else cfg.finalApprovers.push(rule);
+  _evWriteCfg(cfg); toast('✅ Đã lưu người duyệt cuối'); _evRenderApprovers();
+};
+
+/* =========================================================================
+   SỬA MẪU PHIẾU (admin) — overlay riêng, không đóng khi bấm ra ngoài
+   ========================================================================= */
+function _evNewKey(p){ return p+Date.now().toString(36)+Math.random().toString(36).slice(2,5); }
+window._evOpenFormEditor = function(){
+  if(!_evIsAdmin()) return;
+  window._evFE = { forms:_evClone(_evGlobalForms()), tab: window._evFE?.tab || 'staff' };
+  _evFERender();
+};
+function _evFEGet(path){ return path.split('.').reduce((o,k)=>o==null?o:o[k], window._evFE.forms); }
+window._evFESet = function(path, val, isNum){
+  const ks=path.split('.'); let o=window._evFE.forms; for(let i=0;i<ks.length-1;i++) o=o[ks[i]];
+  o[ks[ks.length-1]] = isNum ? (parseFloat(val)||0) : val;
+  if(isNum) _evFETotals();
+};
+window._evFEAdd = function(path, kind){
+  const arr=_evFEGet(path); const t=window._evFE.tab;
+  if(kind==='group') arr.push({g:String.fromCharCode(65+arr.length), name:'Nhóm mới', items:[{k:_evNewKey(t==='lm'?'m':'s'), name:'', req:'', max:5}]});
+  else if(kind==='item') arr.push({k:_evNewKey(t==='lm'?'m':'s'), name:'', req:'', max:5});
+  else if(kind==='hritem') arr.push({k:_evNewKey('h'), name:'', req:'', basis:'', max:5});
+  else if(kind==='title') arr.push({v:'', std:''});
+  else if(kind==='level') arr.push(['','','']);
+  else arr.push({k:_evNewKey(kind==='cond'?'c':kind==='hrstat'?'st':kind==='hrnote'?'hn':'n'), t:''});
+  _evFERender();
+};
+window._evFEDel = function(path, idx){ _evFEGet(path).splice(idx,1); _evFERender(); };
+window._evFEMove = function(path, idx, d){ const a=_evFEGet(path); const j=idx+d; if(j<0||j>=a.length) return; [a[idx],a[j]]=[a[j],a[idx]]; _evFERender(); };
+function _evFETotals(){
+  const def=window._evFE.forms[window._evFE.tab];
+  document.querySelectorAll('#evalFE [data-gsum]').forEach(el=>{ const g=def.crit[+el.dataset.gsum]; el.textContent=g?_evMax(g.items||[]):0; });
+  const a=document.getElementById('evFEtotMgr'); if(a) a.textContent=_evMax(_evCritItems(def));
+  const b=document.getElementById('evFEtotHr'); if(b) b.textContent=_evMax(def.hrCrit||[]);
+}
+function _evFERender(){
+  const st=window._evFE; const t=st.tab; const def=st.forms[t];
+  const esc=s=>escapeHtml(s??'');
+  const inp=(path,val,ph,w)=>`<input class="ev-in" style="${w?'width:'+w:''}" value="${esc(val)}" placeholder="${esc(ph||'')}" oninput="_evFESet('${path}',this.value)">`;
+  const nIn=(path,val)=>`<input class="ev-in ev-num" type="number" min="0" step="0.5" style="width:70px" value="${esc(val)}" oninput="_evFESet('${path}',this.value,true)">`;
+  const ta=(path,val,ph)=>`<textarea class="ev-in ev-ta" rows="1" placeholder="${esc(ph||'')}" oninput="_evFESet('${path}',this.value)">${esc(val)}</textarea>`;
+  const ctl=(path,i,n)=>`<span style="white-space:nowrap">${i>0?`<button class="btn btn-icon" onclick="_evFEMove('${path}',${i},-1)" title="Lên">↑</button>`:''}${i<n-1?`<button class="btn btn-icon" onclick="_evFEMove('${path}',${i},1)" title="Xuống">↓</button>`:''}<button class="btn btn-icon btn-danger" onclick="if(confirm('Xoá dòng này?'))_evFEDel('${path}',${i})" title="Xoá">✕</button></span>`;
+  const simpleList=(path, list, kind, label, ph)=>`
+    <table class="ev-tbl"><tr><th>${label}</th><th style="width:110px"></th></tr>
+    ${list.map((x,i)=>`<tr><td>${inp(path+'.'+i+'.t',x.t,ph)}</td><td>${ctl(path,i,list.length)}</td></tr>`).join('')}</table>
+    <button class="btn" style="font-size:12px" onclick="_evFEAdd('${path}','${kind}')">＋ Thêm dòng</button>`;
+  let n=0;
+  const critEd = `
+    <table class="ev-tbl"><tr><th style="width:60px">Mục</th><th style="width:190px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:80px">Tối đa</th><th style="width:110px"></th></tr>
+    ${def.crit.map((g,gi)=>`
+      <tr class="ev-g"><td>${inp(t+'.crit.'+gi+'.g',g.g,'',"50px")}</td><td colspan="2">${inp(t+'.crit.'+gi+'.name',g.name,'Tên nhóm')}</td><td style="text-align:center" data-gsum="${gi}">${_evMax(g.items||[])}</td><td>${ctl(t+'.crit',gi,def.crit.length)}</td></tr>
+      ${(g.items||[]).map((it,ii)=>`<tr><td style="text-align:center;color:var(--ink-muted)">${++n}</td><td>${inp(t+'.crit.'+gi+'.items.'+ii+'.name',it.name,'Tên tiêu chí')}</td><td>${ta(t+'.crit.'+gi+'.items.'+ii+'.req',it.req,'Yêu cầu cụ thể')}</td><td>${nIn(t+'.crit.'+gi+'.items.'+ii+'.max',it.max)}</td><td>${ctl(t+'.crit.'+gi+'.items',ii,g.items.length)}</td></tr>`).join('')}
+      <tr><td></td><td colspan="4"><button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.crit.${gi}.items','item')">＋ Thêm tiêu chí vào nhóm ${esc(g.g)}</button></td></tr>`).join('')}
+    <tr class="ev-g"><td></td><td colspan="2">TỔNG ĐIỂM ${t==='lm'?'PHẦN QUẢN LÝ':''}</td><td style="text-align:center" id="evFEtotMgr">${_evMax(_evCritItems(def))}</td><td></td></tr></table>
+    <button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.crit','group')">＋ Thêm nhóm tiêu chí</button>`;
+  const titlesEd = `<table class="ev-tbl"><tr><th style="width:220px">Danh hiệu</th><th>Tiêu chuẩn</th><th style="width:110px"></th></tr>
+    ${def.titles.map((x,i)=>`<tr><td>${inp(t+'.titles.'+i+'.v',x.v,'Tên danh hiệu')}</td><td>${inp(t+'.titles.'+i+'.std',x.std,'Tiêu chuẩn')}</td><td>${ctl(t+'.titles',i,def.titles.length)}</td></tr>`).join('')}</table>
+    <button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.titles','title')">＋ Thêm danh hiệu</button>
+    <div class="ev-note">Gợi ý tự động: danh hiệu thứ 1 khi đạt từ 90% tổng điểm, thứ 2 từ 80%, dòng cuối cho trường hợp chưa đạt.</div>`;
+  const levelsEd = `<table class="ev-tbl"><tr><th style="width:150px">Mức</th><th style="width:150px">Tỷ lệ điểm</th><th>Mô tả</th><th style="width:110px"></th></tr>
+    ${def.levels.map((x,i)=>`<tr><td>${inp(t+'.levels.'+i+'.0',x[0])}</td><td>${inp(t+'.levels.'+i+'.1',x[1])}</td><td>${inp(t+'.levels.'+i+'.2',x[2])}</td><td>${ctl(t+'.levels',i,def.levels.length)}</td></tr>`).join('')}</table>
+    <button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.levels','level')">＋ Thêm mức</button>`;
+  let sections = `
+    <div class="ev-h2">Tiêu đề phiếu</div>${inp(t+'.heading',def.heading)}
+    <div class="ev-h2">Bảng hướng dẫn mức chấm</div>${levelsEd}`;
+  if(t==='staff'){
+    sections += `
+      <div class="ev-h2">Điều kiện xét danh hiệu (Có / Không)</div>
+      <div class="ev-note">Viết {M} để chèn ô nhập số tháng.</div>
+      ${simpleList(t+'.cond', def.cond||[], 'cond', 'Điều kiện', 'Nội dung điều kiện')}
+      <div class="ev-h2">Nội dung đánh giá (Quản lý chấm)</div>${critEd}
+      <div class="ev-h3">Ghi chú dưới bảng điểm</div>${inp(t+'.critNote',def.critNote,'(có thể để trống)')}
+      <div class="ev-h2">Thành tích và nhận xét của Quản lý</div>
+      ${simpleList(t+'.notes', def.notes||[], 'note', 'Nội dung', 'Nội dung nhận xét')}
+      <div class="ev-h2">Danh hiệu đề xuất</div>${titlesEd}`;
+  } else {
+    sections += `
+      <div class="ev-h2">Phần đánh giá của Quản lý</div>${critEd}
+      <div class="ev-h3">Nhận xét của Quản lý</div>
+      ${simpleList(t+'.notes', def.notes||[], 'note', 'Nội dung', 'Nội dung nhận xét')}
+      <div class="ev-h2">Phần đánh giá của Nhân sự</div>
+      <div class="ev-h3">Chỉ số (Nhân sự nhập số liệu)</div>
+      ${simpleList(t+'.hrStats', def.hrStats||[], 'hrstat', 'Chỉ số', 'Tên chỉ số')}
+      <div class="ev-h3">Chấm điểm</div>
+      <table class="ev-tbl"><tr><th style="width:170px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:170px">Căn cứ đối chiếu</th><th style="width:80px">Tối đa</th><th style="width:110px"></th></tr>
+      ${(def.hrCrit||[]).map((it,i)=>`<tr><td>${inp(t+'.hrCrit.'+i+'.name',it.name,'Tên tiêu chí')}</td><td>${ta(t+'.hrCrit.'+i+'.req',it.req)}</td><td>${inp(t+'.hrCrit.'+i+'.basis',it.basis)}</td><td>${nIn(t+'.hrCrit.'+i+'.max',it.max)}</td><td>${ctl(t+'.hrCrit',i,def.hrCrit.length)}</td></tr>`).join('')}
+      <tr class="ev-g"><td colspan="3">CỘNG PHẦN NHÂN SỰ</td><td style="text-align:center" id="evFEtotHr">${_evMax(def.hrCrit||[])}</td><td></td></tr></table>
+      <button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.hrCrit','hritem')">＋ Thêm tiêu chí Nhân sự</button>
+      <div class="ev-h3">Nhận xét của Nhân sự</div>
+      ${simpleList(t+'.hrNotes', def.hrNotes||[], 'hrnote', 'Nội dung', 'Nội dung nhận xét')}
+      <div class="ev-h2">Danh hiệu đề xuất</div>${titlesEd}`;
+  }
+  _evInjectCss();
+  let ov=document.getElementById('evalFE');
+  const scroll = ov ? ov.scrollTop : 0;
+  if(!ov){ ov=document.createElement('div'); ov.id='evalFE'; ov.className='ev-ov'; document.body.appendChild(ov); document.body.style.overflow='hidden'; }
+  ov.innerHTML = `<div class="ev-panel">
+    <div class="ev-bar">
+      <b style="font-family:'Fraunces',serif;font-size:18px;margin-right:6px">📝 Sửa mẫu phiếu</b>
+      <button class="btn ${t==='staff'?'btn-primary':''}" onclick="window._evFE.tab='staff';_evFERender()">🧑 Phiếu Nhân viên</button>
+      <button class="btn ${t==='lm'?'btn-primary':''}" onclick="window._evFE.tab='lm';_evFERender()">👔 Phiếu Line Manager</button>
+      <span style="flex:1"></span>
+      <button class="btn" onclick="if(confirm('Khôi phục phiếu này về mẫu gốc (file Word)?')){window._evFE.forms[window._evFE.tab]=_evClone(EVAL_DEFAULT_FORMS[window._evFE.tab]);_evFERender();}">↺ Mẫu gốc</button>
+      <button class="btn" onclick="if(confirm('Đóng mà không lưu?'))_evFEClose()">✕ Đóng</button>
+      <button class="btn btn-primary" onclick="_evFESave()">💾 Lưu mẫu</button>
+    </div>
+    <div class="ev-note" style="font-style:normal">Mẫu này dùng cho <b>các đợt tạo mới</b>. Đợt đang chạy giữ mẫu cũ — muốn áp dụng thì bấm "🔄 Dùng mẫu mới nhất" ở đợt đó. Phần thông tin nhân viên (họ tên, mã, chức danh…) tự lấy từ hồ sơ.</div>
+    ${sections}
+  </div>`;
+  ov.scrollTop = scroll;
+}
+window._evFEClose = function(){ document.getElementById('evalFE')?.remove(); document.body.style.overflow=''; render(); };
+window._evFESave = function(){
+  const forms=window._evFE.forms;
+  for(const t of ['staff','lm']){
+    const def=forms[t]; const lbl=t==='lm'?'Phiếu Line Manager':'Phiếu Nhân viên';
+    const items=_evCritItems(def);
+    if(!items.length) return toast(lbl+': cần ít nhất 1 tiêu chí','error');
+    if(items.some(i=>!String(i.name||'').trim())) return toast(lbl+': có tiêu chí chưa đặt tên','error');
+    if(items.some(i=>!(parseFloat(i.max)>0))) return toast(lbl+': có tiêu chí điểm tối đa = 0','error');
+    if((def.titles||[]).filter(x=>String(x.v||'').trim()).length<1) return toast(lbl+': cần ít nhất 1 danh hiệu','error');
+    def.titles=(def.titles||[]).filter(x=>String(x.v||'').trim());
+    (def.crit||[]).forEach(g=>{ g.max=_evMax(g.items||[]); });
+  }
+  // Đợt cũ chưa chụp mẫu → chụp mẫu hiện tại trước khi đổi, để bài đã chấm không bị lệch
+  Object.values(window._evalCamps).forEach(c=>{ if(!c.forms) _evWriteCamp({...c, forms:_evClone(_evGlobalForms())}); });
+  const cfg=_evCfgCopy(); cfg.forms=_evClone(forms);
+  _evWriteCfg(cfg).then(ok=>{ if(ok!==false){ toast('✅ Đã lưu mẫu phiếu'); } });
+  _evFEClose();
 };
 
 /* =========================================================================
    BÀI ĐÁNH GIÁ (overlay toàn màn hình — không đóng khi bấm ra ngoài)
    ========================================================================= */
+function _evInjectCss(){
+  if(document.getElementById('evCss')) return;
+  const st=document.createElement('style'); st.id='evCss';
+  st.textContent = `
+    .ev-ov{position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.65);overflow-y:auto;padding:24px 12px}
+    .ev-ov .ev-panel{background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;max-width:1040px;margin:0 auto;padding:26px 30px;box-shadow:var(--shadow-card);user-select:text}
+    .ev-ov .ev-bar{position:sticky;top:-24px;z-index:2;background:var(--bg-elev);display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0 12px;border-bottom:1px solid var(--border);margin:-10px 0 14px}
+    .ev-ov .ev-h1{font-family:'Fraunces',serif;font-size:21px;text-align:center;font-weight:600}
+    .ev-ov .ev-sub{text-align:center;font-size:13px;color:var(--ink-dim);margin:4px 0 10px}
+    .ev-ov .ev-h2{font-weight:700;font-size:14.5px;margin:18px 0 6px;color:var(--accent)}
+    .ev-ov .ev-h3{font-weight:600;font-size:13.5px;margin:12px 0 6px}
+    .ev-ov .ev-note{font-size:12px;color:var(--ink-muted);font-style:italic;margin:4px 0 6px}
+    .ev-ov .ev-tbl{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:6px}
+    .ev-ov .ev-tbl th,.ev-ov .ev-tbl td{border:1px solid var(--border);padding:6px 8px;vertical-align:middle;text-align:left}
+    .ev-ov .ev-tbl th{background:rgba(212,165,116,.1);font-size:12px;font-weight:600}
+    .ev-ov .ev-g td{background:rgba(212,165,116,.07);font-weight:700}
+    .ev-ov .ev-req{font-size:12px;color:var(--ink-dim)}
+    .ev-ov .ev-info td:nth-child(odd){color:var(--ink-muted);width:130px;font-size:12.5px}
+    .ev-ov .ev-in{width:100%;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:6px 8px;color:var(--ink);font-family:inherit;font-size:13px}
+    .ev-ov .ev-in:disabled{background:transparent;border-color:transparent;color:var(--ink);opacity:1}
+    .ev-ov .ev-num{text-align:center;font-weight:600}
+    .ev-ov .ev-num.ev-bad{border-color:var(--danger);background:rgba(229,115,115,.12)}
+    .ev-ov .ev-ta{resize:vertical;min-height:44px}
+    .ev-ov .ev-lv td,.ev-ov .ev-lv th{font-size:12px;padding:4px 8px}
+    .ev-ov .btn-icon{width:28px;height:28px;padding:4px}
+    @media print{
+      body.ev-printing > *:not(#evalOverlay){display:none!important}
+      body.ev-printing #evalOverlay{position:static;background:#fff;padding:0;overflow:visible}
+      body.ev-printing #evalOverlay .ev-panel{border:none;box-shadow:none;max-width:none;padding:0;background:#fff;color:#000}
+      body.ev-printing #evalOverlay .ev-bar, body.ev-printing #evalOverlay .ev-noprint{display:none}
+      body.ev-printing #evalOverlay *{color:#000!important}
+      body.ev-printing #evalOverlay .ev-in{border:none;background:transparent}
+      @page{size:A4;margin:12mm}
+    }`;
+  document.head.appendChild(st);
+}
+
 window._evOpenSheet = function(campId, empId){
   const camp=window._evalCamps[campId]; const m=camp?.members?.[empId]; const e=empById(empId);
   if(!camp||!m||!e) return toast('Không tìm thấy bài','error');
-  if(!_evCanSeeDept(m.deptId)) return toast('Không có quyền xem bộ phận này','error');
   const isAdm=_evIsAdmin();
-  const cd=(DB.customData||{})[e.id]||{};
   const sh0 = _evSheet(campId, empId);
-  const sh = sh0 ? JSON.parse(JSON.stringify(sh0)) : {empId, form:m.form, status:'none', sc:{}, cond:{}, notes:{}, hr:{sc:{},stats:{},notes:{}}};
-  sh.form = m.form; sh.hr = sh.hr||{sc:{},stats:{},notes:{}};
+  if(!isAdm && !_evCanSeeRow(m, sh0)) return toast('Không có quyền xem bài này','error');
+  const cd=(DB.customData||{})[e.id]||{};
+  const sh = sh0 ? _evClone(sh0) : {empId, form:m.form, status:'none', sc:{}, cond:{}, notes:{}, hr:{sc:{},stats:{},notes:{}}};
+  sh.form = m.form; sh.hr = sh.hr||{sc:{},stats:{},notes:{}}; sh.sc=sh.sc||{}; sh.cond=sh.cond||{}; sh.notes=sh.notes||{};
   const st=_evStatus(sh);
   const open = camp.status!=='closed';
-  const canMgr = open && ( isAdm ? st!=='approved' : (_evCanFill() && ['none','draft','returned'].includes(st)) );
-  const canHr  = isAdm && st!=='approved';
+  const isLM = sh.form==='lm';
+  const def = _evForm(camp, isLM?'lm':'staff');
+  const iAmFinal = st==='hrApproved' && _evIsMe(sh.finalBy);
+  const deptEdit = _evCanSeeDept(m.deptId) && _evCanFill();
+  const canMgr = open && ( isAdm ? !['approved','hrApproved'].includes(st) : (deptEdit && ['none','draft','returned'].includes(st)) );
+  const canHr  = isAdm && !['approved','hrApproved'].includes(st);
   const canTitle = canMgr || (isAdm && st==='submitted');
   const info = sh.info || {};
-  const isLM = sh.form==='lm';
   const deptCount = (DB.employees||[]).filter(x=>x.deptId===e.deptId && getEffectiveStatus(x)!=='exit').length;
   const v = (val)=>escapeHtml(val??'');
   const inp = (path,val,part,attrs='')=>`<input data-ev="${path}" data-part="${part}" value="${v(val)}" ${attrs} class="ev-in">`;
   const num = (path,val,max,part)=>`<input data-ev="${path}" data-part="${part}" data-max="${max}" type="number" min="0" max="${max}" step="0.5" value="${v(val)}" class="ev-in ev-num" oninput="_evRecalc()">`;
   const ta = (path,val,part)=>`<textarea data-ev="${path}" data-part="${part}" class="ev-in ev-ta" rows="2">${v(val)}</textarea>`;
-  const levels = (L)=>`<table class="ev-tbl ev-lv"><tr><th>Mức</th><th>Tỷ lệ điểm</th><th>Mô tả</th></tr>${L.map(r=>`<tr><td><b>${r[0]}</b></td><td>${r[1]}</td><td>${r[2]}</td></tr>`).join('')}</table>`;
-  const critTable = (crit, base, part, totalLabel, totalMax)=>`
+  const levels = (L)=>(L&&L.length)?`<table class="ev-tbl ev-lv"><tr><th>Mức</th><th>Tỷ lệ điểm</th><th>Mô tả</th></tr>${L.map(r=>`<tr><td><b>${v(r[0])}</b></td><td>${v(r[1])}</td><td>${v(r[2])}</td></tr>`).join('')}</table>`:'';
+  const mgrMax=_evMax(_evCritItems(def)), hrMax=_evMax(def.hrCrit||[]);
+  const critTable = (totalLabel)=>`
     <table class="ev-tbl"><tr><th style="width:36px">TT</th><th style="width:170px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:60px">Tối đa</th><th style="width:90px">Điểm</th></tr>
-    ${(()=>{let n=0; return crit.map(g=>`<tr class="ev-g"><td>${g.g}</td><td colspan="2">${g.name}</td><td>${g.max}</td><td class="ev-gsum" data-keys="${g.items.map(i=>i.k).join(',')}" data-base="${base}"></td></tr>`+
-      g.items.map(i=>`<tr><td>${++n}</td><td>${i.name}</td><td class="ev-req">${i.req}</td><td style="text-align:center">${i.max}</td><td>${num(base+'.'+i.k,(base==='sc'?sh.sc:sh.hr.sc)[i.k],i.max,part)}</td></tr>`).join('')).join('');})()}
-    <tr class="ev-g"><td></td><td colspan="2">${totalLabel}</td><td>${totalMax}</td><td id="ev_tot_${base.replace('.','_')}" style="font-size:15px"></td></tr></table>`;
-  const notesTable = (list, base, obj, part)=>`<table class="ev-tbl"><tr><th style="width:240px">Nội dung</th><th>Ghi rõ</th></tr>
-    ${list.map(n=>`<tr><td>${n.t}</td><td>${ta(base+'.'+n.k,(obj||{})[n.k],part)}</td></tr>`).join('')}</table>`;
-  const titleTable = (titles)=>`<table class="ev-tbl"><tr><th style="width:60px">Chọn</th><th style="width:200px">Danh hiệu</th><th>Tiêu chuẩn</th></tr>
-    ${titles.map(t=>`<tr><td style="text-align:center"><input type="radio" name="ev_title" data-ev="title" data-part="title" value="${v(t.v)}" ${sh.title===t.v?'checked':''}></td><td><b>${t.v}</b></td><td>${t.std}</td></tr>`).join('')}</table>
-    <div id="ev_suggest" style="font-size:12.5px;color:var(--accent);margin-top:6px"></div>`;
+    ${(()=>{let n=0; return (def.crit||[]).map(g=>`<tr class="ev-g"><td>${v(g.g)}</td><td colspan="2">${v(g.name)}</td><td style="text-align:center">${_evMax(g.items||[])}</td><td class="ev-gsum" data-keys="${(g.items||[]).map(i=>i.k).join(',')}" style="text-align:center"></td></tr>`+
+      (g.items||[]).map(i=>`<tr><td>${++n}</td><td>${v(i.name)}</td><td class="ev-req">${v(i.req)}</td><td style="text-align:center">${i.max}</td><td>${num('sc.'+i.k,sh.sc[i.k],i.max,'mgr')}</td></tr>`).join('')).join('');})()}
+    <tr class="ev-g"><td></td><td colspan="2">${totalLabel}</td><td style="text-align:center">${mgrMax}</td><td id="ev_tot_sc" style="font-size:15px;text-align:center"></td></tr></table>`;
+  const notesTable = (list, base, obj, part)=>(list&&list.length)?`<table class="ev-tbl"><tr><th style="width:240px">Nội dung</th><th>Ghi rõ</th></tr>
+    ${list.map(n=>`<tr><td>${v(n.t)}</td><td>${ta(base+'.'+n.k,(obj||{})[n.k],part)}</td></tr>`).join('')}</table>`:'';
+  const titleTable = ()=>`<table class="ev-tbl"><tr><th style="width:60px">Chọn</th><th style="width:200px">Danh hiệu</th><th>Tiêu chuẩn</th></tr>
+    ${(def.titles||[]).map(t=>`<tr><td style="text-align:center"><input type="radio" name="ev_title" data-ev="title" data-part="title" value="${v(t.v)}" ${sh.title===t.v?'checked':''}></td><td><b>${v(t.v)}</b></td><td>${v(t.std)}</td></tr>`).join('')}</table>
+    <div id="ev_suggest" class="ev-noprint" style="font-size:12.5px;color:var(--accent);margin-top:6px"></div>`;
   const infoTable = `<table class="ev-tbl ev-info">
-    <tr><td>Họ và tên</td><td><b>${v(e.name)}</b></td><td>Mã nhân viên</td><td>${v(e.code)}</td></tr>
+    <tr><td>Họ và tên</td><td><b>${v(e.name)}</b></td><td>Mã nhân viên</td><td>${v(e.code)}</td>
+      <td rowspan="4" class="ev-noprint" style="width:128px;padding:6px;text-align:center;vertical-align:middle">${e.photo
+        ? `<img src="${e.photo}" alt="" style="width:112px;height:140px;object-fit:cover;border-radius:8px;display:block;margin:auto;border:1px solid var(--border)">`
+        : `<div style="width:112px;height:140px;border-radius:8px;margin:auto;display:grid;place-items:center;background:${colorOf(e.id)};color:#fff;font-family:'Fraunces',serif;font-size:38px;font-style:italic">${initials(e.name)}</div>`}</td></tr>
     <tr><td>Chức danh</td><td>${v(e.role)}</td><td>Bộ phận</td><td>${v(deptName(e.deptId))}</td></tr>
     <tr><td>Ngày vào làm</td><td>${v(isoToDisp(e.joined||''))}</td><td>${isLM?'Số NV quản lý':'Quản lý'}</td><td>${isLM?inp('info.teamSize', info.teamSize??deptCount,'mgr','type="number" min="0"'):inp('info.manager', info.manager??_evUserName(),'mgr')}</td></tr>
     <tr><td>${isLM?'Quản lý':'Hợp đồng'}</td><td>${isLM?inp('info.manager', info.manager??_evUserName(),'mgr'):v(cd.currentContractType||cd.contractType||'')}</td><td>Ngày đánh giá</td><td>${inp('info.date', info.date||new Date().toISOString().slice(0,10),'mgr','type="date"')}</td></tr>
   </table>`;
 
-  let formHtml='';
+  let sec=0; const H=(t)=>`<div class="ev-h2">${_evRoman(++sec)}. ${t}</div>`;
+  let formHtml = `<div class="ev-h1">${v(def.heading||'')}</div>
+      <div class="ev-sub">Legacy Yên Tử - MGallery | Kỳ đánh giá: <b>${v(camp.period)}</b></div>`;
   if(!isLM){
-    formHtml = `
-      <div class="ev-h1">PHIẾU ĐÁNH GIÁ NHÂN VIÊN XUẤT SẮC / NHÂN VIÊN TIÊN TIẾN</div>
-      <div class="ev-sub">Legacy Yên Tử - MGallery | Kỳ đánh giá: <b>${v(camp.period)}</b></div>
-      <div class="ev-h2">I. Thông tin nhân viên</div>${infoTable}
-      <div class="ev-h2">II. Điều kiện xét danh hiệu</div>
-      <div class="ev-note">Quản lý tích, Nhân sự đối chiếu. Có mục "Không" thì chưa xét danh hiệu kỳ này.</div>
+    formHtml += H('Thông tin nhân viên') + infoTable;
+    if((def.cond||[]).length){
+      formHtml += H('Điều kiện xét danh hiệu') + `<div class="ev-note">Quản lý tích, Nhân sự đối chiếu. Có mục "Không" thì chưa xét danh hiệu kỳ này.</div>
       <table class="ev-tbl"><tr><th style="width:36px">TT</th><th>Điều kiện</th><th style="width:60px">Có</th><th style="width:60px">Không</th></tr>
-      ${EVAL_STAFF_COND.map((c,i)=>`<tr><td>${i+1}</td><td>${c.t.replace('{M}', `<input data-ev="condMonths" data-part="mgr" value="${v(sh.condMonths)}" class="ev-in" style="width:60px;display:inline-block;text-align:center">`)}</td>
-        <td style="text-align:center"><input type="radio" name="ev_${c.k}" data-ev="cond.${c.k}" data-part="mgr" value="yes" ${sh.cond?.[c.k]==='yes'?'checked':''} onchange="_evRecalc()"></td>
-        <td style="text-align:center"><input type="radio" name="ev_${c.k}" data-ev="cond.${c.k}" data-part="mgr" value="no" ${sh.cond?.[c.k]==='no'?'checked':''} onchange="_evRecalc()"></td></tr>`).join('')}</table>
-      <div class="ev-h2">III. Nội dung đánh giá</div>
-      <div class="ev-note">Cách chấm: so mức đạt được với yêu cầu, rồi cho điểm theo tỷ lệ của điểm tối đa.</div>
-      ${levels(EVAL_LEVELS_STAFF)}
-      ${critTable(EVAL_STAFF_CRIT,'sc','mgr','TỔNG ĐIỂM',100)}
-      <div class="ev-note">(*) Với vị trí không trực tiếp phục vụ khách, chấm mục B theo chất lượng hỗ trợ các bộ phận khác (khách hàng nội bộ).</div>
-      <div class="ev-h2">IV. Thành tích và nhận xét của Quản lý</div>
-      <div class="ev-note">Ghi việc cụ thể, thời gian, kết quả hoặc số liệu.</div>
-      ${notesTable(EVAL_STAFF_NOTES,'notes',sh.notes,'mgr')}
-      <div class="ev-h2">V. Danh hiệu đề xuất (chọn 1)</div>
-      ${titleTable(EVAL_STAFF_TITLES)}`;
+      ${def.cond.map((c,i)=>`<tr><td>${i+1}</td><td>${v(c.t).replace('{M}', `<input data-ev="condMonths" data-part="mgr" value="${v(sh.condMonths)}" class="ev-in" style="width:60px;display:inline-block;text-align:center">`)}</td>
+        <td style="text-align:center"><input type="radio" name="ev_${c.k}" data-ev="cond.${c.k}" data-part="mgr" value="yes" ${sh.cond[c.k]==='yes'?'checked':''} onchange="_evRecalc()"></td>
+        <td style="text-align:center"><input type="radio" name="ev_${c.k}" data-ev="cond.${c.k}" data-part="mgr" value="no" ${sh.cond[c.k]==='no'?'checked':''} onchange="_evRecalc()"></td></tr>`).join('')}</table>`;
+    }
+    formHtml += H('Nội dung đánh giá') + `<div class="ev-note">Cách chấm: so mức đạt được với yêu cầu, rồi cho điểm theo tỷ lệ của điểm tối đa.</div>`
+      + levels(def.levels) + critTable('TỔNG ĐIỂM') + (def.critNote?`<div class="ev-note">${v(def.critNote)}</div>`:'');
+    if((def.notes||[]).length) formHtml += H('Thành tích và nhận xét của Quản lý') + `<div class="ev-note">Ghi việc cụ thể, thời gian, kết quả hoặc số liệu.</div>` + notesTable(def.notes,'notes',sh.notes,'mgr');
+    formHtml += H('Danh hiệu đề xuất (chọn 1)') + titleTable();
   } else {
-    formHtml = `
-      <div class="ev-h1">PHIẾU ĐÁNH GIÁ LINE MANAGER</div>
-      <div class="ev-sub">Legacy Yên Tử - MGallery | Kỳ đánh giá: <b>${v(camp.period)}</b></div>
-      <div class="ev-h2">I. Thông tin người được đánh giá</div>${infoTable}
-      <div class="ev-note">Cách chấm: so mức đạt được với yêu cầu, rồi cho điểm theo tỷ lệ của điểm tối đa. Quản lý chấm phần II, Nhân sự chấm độc lập phần III.</div>
-      ${levels(EVAL_LEVELS_LM)}
-      <div class="ev-h2">II. Phần đánh giá của Quản lý (70 điểm)</div>
-      ${critTable(EVAL_LM_CRIT,'sc','mgr','CỘNG PHẦN QUẢN LÝ',70)}
-      <div class="ev-h3">Nhận xét của Quản lý (ghi việc cụ thể, kết quả hoặc số liệu)</div>
-      ${notesTable(EVAL_LM_NOTES,'notes',sh.notes,'mgr')}
-      <div class="ev-h2">III. Phần đánh giá của Nhân sự (30 điểm) ${isAdm?'':'<span style="font-size:12px;font-weight:400;color:var(--ink-muted)">— do Nhân sự chấm</span>'}</div>
-      <table class="ev-tbl"><tr><th>Chỉ số</th><th style="width:160px">Số liệu</th><th>Chỉ số</th><th style="width:160px">Số liệu</th></tr>
-      ${[0,2,4].map(i=>`<tr><td>${EVAL_LM_HR_STATS[i].t}</td><td>${inp('hr.stats.'+EVAL_LM_HR_STATS[i].k, sh.hr.stats?.[EVAL_LM_HR_STATS[i].k],'hr')}</td><td>${EVAL_LM_HR_STATS[i+1].t}</td><td>${inp('hr.stats.'+EVAL_LM_HR_STATS[i+1].k, sh.hr.stats?.[EVAL_LM_HR_STATS[i+1].k],'hr')}</td></tr>`).join('')}</table>
-      <div class="ev-h3">Chấm điểm</div>
+    formHtml += H('Thông tin người được đánh giá') + infoTable
+      + `<div class="ev-note">Cách chấm: so mức đạt được với yêu cầu, rồi cho điểm theo tỷ lệ của điểm tối đa. Quản lý chấm phần II, Nhân sự chấm độc lập phần III.</div>` + levels(def.levels)
+      + H('Phần đánh giá của Quản lý ('+mgrMax+' điểm)') + critTable('CỘNG PHẦN QUẢN LÝ')
+      + ((def.notes||[]).length?`<div class="ev-h3">Nhận xét của Quản lý (ghi việc cụ thể, kết quả hoặc số liệu)</div>`+notesTable(def.notes,'notes',sh.notes,'mgr'):'')
+      + H('Phần đánh giá của Nhân sự ('+hrMax+' điểm)'+(isAdm?'':' <span style="font-size:12px;font-weight:400;color:var(--ink-muted)">— do Nhân sự chấm</span>'));
+    const stats=def.hrStats||[];
+    if(stats.length){
+      let rowsH=''; for(let i=0;i<stats.length;i+=2){ const a=stats[i], b=stats[i+1];
+        rowsH+=`<tr><td>${v(a.t)}</td><td>${inp('hr.stats.'+a.k, sh.hr.stats?.[a.k],'hr')}</td><td>${b?v(b.t):''}</td><td>${b?inp('hr.stats.'+b.k, sh.hr.stats?.[b.k],'hr'):''}</td></tr>`; }
+      formHtml += `<table class="ev-tbl"><tr><th>Chỉ số</th><th style="width:160px">Số liệu</th><th>Chỉ số</th><th style="width:160px">Số liệu</th></tr>${rowsH}</table>`;
+    }
+    formHtml += `<div class="ev-h3">Chấm điểm</div>
       <table class="ev-tbl"><tr><th style="width:36px">TT</th><th style="width:150px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:150px">Căn cứ đối chiếu</th><th style="width:60px">Tối đa</th><th style="width:90px">Điểm</th></tr>
-      ${EVAL_LM_HR_CRIT.map((i,n)=>`<tr><td>${n+1}</td><td>${i.name}</td><td class="ev-req">${i.req}</td><td class="ev-req">${i.basis}</td><td style="text-align:center">${i.max}</td><td>${num('hr.sc.'+i.k, sh.hr.sc?.[i.k], i.max, 'hr')}</td></tr>`).join('')}
-      <tr class="ev-g"><td></td><td colspan="3">CỘNG PHẦN NHÂN SỰ</td><td>30</td><td id="ev_tot_hr_sc" style="font-size:15px"></td></tr></table>
+      ${(def.hrCrit||[]).map((i,n)=>`<tr><td>${n+1}</td><td>${v(i.name)}</td><td class="ev-req">${v(i.req)}</td><td class="ev-req">${v(i.basis)}</td><td style="text-align:center">${i.max}</td><td>${num('hr.sc.'+i.k, sh.hr.sc?.[i.k], i.max, 'hr')}</td></tr>`).join('')}
+      <tr class="ev-g"><td></td><td colspan="3">CỘNG PHẦN NHÂN SỰ</td><td style="text-align:center">${hrMax}</td><td id="ev_tot_hr_sc" style="font-size:15px;text-align:center"></td></tr></table>
       <div class="ev-h3">Nhận xét của Nhân sự</div>
       <table class="ev-tbl"><tr><th style="width:240px">Nội dung</th><th>Ghi rõ</th></tr>
-      ${EVAL_LM_HR_NOTES.map(n=>`<tr><td>${n.t}</td><td>${ta('hr.notes.'+n.k, sh.hr.notes?.[n.k],'hr')}</td></tr>`).join('')}
+      ${(def.hrNotes||[]).map(n=>`<tr><td>${v(n.t)}</td><td>${ta('hr.notes.'+n.k, sh.hr.notes?.[n.k],'hr')}</td></tr>`).join('')}
       <tr><td>Ý kiến về đề xuất của Quản lý</td><td>
         <label style="margin-right:14px"><input type="radio" name="ev_agree" data-ev="hr.agree" data-part="hr" value="yes" ${sh.hr.agree==='yes'?'checked':''}> Đồng ý</label>
         <label><input type="radio" name="ev_agree" data-ev="hr.agree" data-part="hr" value="no" ${sh.hr.agree==='no'?'checked':''}> Không đồng ý, lý do:</label>
-        ${ta('hr.reason', sh.hr.reason,'hr')}</td></tr></table>
-      <div class="ev-h2">IV. Tổng điểm và danh hiệu đề xuất</div>
-      <table class="ev-tbl"><tr><th>Điểm Quản lý (tối đa 70)</th><th>Điểm Nhân sự (tối đa 30)</th><th>Tổng điểm (tối đa 100)</th></tr>
-        <tr style="text-align:center;font-size:16px;font-weight:700"><td id="ev_sum_mgr"></td><td id="ev_sum_hr"></td><td id="ev_sum_all"></td></tr></table>
-      ${titleTable(EVAL_LM_TITLES)}`;
+        ${ta('hr.reason', sh.hr.reason,'hr')}</td></tr></table>`
+      + H('Tổng điểm và danh hiệu đề xuất')
+      + `<table class="ev-tbl"><tr><th>Điểm Quản lý (tối đa ${mgrMax})</th><th>Điểm Nhân sự (tối đa ${hrMax})</th><th>Tổng điểm (tối đa ${mgrMax+hrMax})</th></tr>
+        <tr style="text-align:center;font-size:16px;font-weight:700"><td id="ev_sum_mgr" style="text-align:center"></td><td id="ev_sum_hr" style="text-align:center"></td><td id="ev_sum_all" style="text-align:center"></td></tr></table>`
+      + titleTable();
   }
+  // Khối ký duyệt (in ra)
+  const sig = (lbl, who, at)=>`<td style="text-align:center;vertical-align:top;height:70px"><b>${lbl}</b><div style="font-size:12px;margin-top:6px">${who?v(who):''}</div><div style="font-size:11px;color:var(--ink-muted)">${at?new Date(at).toLocaleDateString('vi-VN'):''}</div></td>`;
+  formHtml += `<div class="ev-h2">Xác nhận</div><table class="ev-tbl"><tr>
+    ${sig('Quản lý đánh giá', sh.filledByName, sh.submittedAt)}
+    ${sig('Nhân sự', sh.hrApprovedBy||(sh.status==='approved'&&!sh.finalBy?sh.approvedBy:''), sh.hrApprovedAt||(sh.status==='approved'&&!sh.finalBy?sh.approvedAt:null))}
+    ${sh.finalBy?sig('Duyệt cuối', sh.status==='approved'?(sh.approvedBy||sh.finalBy.name):'('+sh.finalBy.name+')', sh.status==='approved'?sh.approvedAt:null):''}
+  </tr></table>`;
 
   const S=EVAL_STATUS[st];
   const meta = [
     sh.filledByName?`Người đánh giá: <b>${v(sh.filledByName)}</b>`:'',
     sh.submittedAt?`Nộp: ${new Date(sh.submittedAt).toLocaleString('vi-VN')}`:'',
-    sh.approvedAt?`Duyệt: ${new Date(sh.approvedAt).toLocaleString('vi-VN')} bởi ${v(sh.approvedBy)}`:'',
+    sh.hrApprovedAt?`HR duyệt: ${new Date(sh.hrApprovedAt).toLocaleString('vi-VN')}`:'',
+    st==='hrApproved'&&sh.finalBy?`Chờ <b>${v(sh.finalBy.name)}</b> duyệt cuối`:'',
+    sh.approvedAt&&st==='approved'?`Duyệt: ${new Date(sh.approvedAt).toLocaleString('vi-VN')} bởi ${v(sh.approvedBy)}`:'',
   ].filter(Boolean).join(' · ');
   const btns = [];
   btns.push(`<button class="btn" onclick="_evCloseSheet()">✕ Đóng</button>`);
   btns.push(`<button class="btn" onclick="_evPrintSheet()">🖨️ In</button>`);
   if(canMgr && !isAdm) btns.push(`<button class="btn" onclick="_evSaveSheet('draft')">💾 Lưu nháp</button>`, `<button class="btn btn-primary" onclick="_evSaveSheet('submit')">✅ Xong</button>`);
+  if(iAmFinal && !isAdm) btns.push(`<button class="btn btn-danger" onclick="_evFinalReturn()">↩ Trả lại Nhân sự</button>`, `<button class="btn btn-primary" onclick="_evFinalApprove()">✅ Duyệt cuối</button>`);
   if(isAdm){
-    if(st!=='approved'){
+    if(st==='hrApproved'){
+      btns.push(`<button class="btn btn-danger" onclick="_evUnapprove()">↺ Thu hồi duyệt</button>`, `<button class="btn btn-primary" onclick="_evFinalApprove()" title="Duyệt thay người duyệt cuối">✅ Duyệt cuối (thay)</button>`);
+    } else if(st!=='approved'){
       btns.push(`<button class="btn" onclick="_evSaveSheet('adminSave')">💾 Lưu</button>`);
       if(st==='submitted') btns.push(`<button class="btn btn-danger" onclick="_evReturnSheet()">↩ Trả lại bộ phận</button>`);
-      btns.push(`<button class="btn btn-primary" onclick="_evSaveSheet('approve')">✅ Đã duyệt</button>`);
+      const fa=_evFinalApproverFor(empId, sh.form);
+      btns.push(`<button class="btn btn-primary" onclick="_evSaveSheet('approve')">✅ Đã duyệt${fa?' → chuyển '+v(fa.name):''}</button>`);
     } else btns.push(`<button class="btn btn-danger" onclick="_evUnapprove()">↺ Bỏ duyệt</button>`);
   }
 
+  _evInjectCss();
   document.getElementById('evalOverlay')?.remove();
   const ov=document.createElement('div');
-  ov.id='evalOverlay';
+  ov.id='evalOverlay'; ov.className='ev-ov';
   ov.innerHTML = `
-    <style>
-      #evalOverlay{position:fixed;inset:0;z-index:250;background:rgba(0,0,0,.65);overflow-y:auto;padding:24px 12px}
-      #evalOverlay .ev-panel{background:var(--bg-elev);border:1px solid var(--border);border-radius:14px;max-width:1000px;margin:0 auto;padding:26px 30px;box-shadow:var(--shadow-card);user-select:text}
-      #evalOverlay .ev-bar{position:sticky;top:-24px;z-index:2;background:var(--bg-elev);display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:10px 0 12px;border-bottom:1px solid var(--border);margin:-10px 0 14px}
-      #evalOverlay .ev-h1{font-family:'Fraunces',serif;font-size:21px;text-align:center;font-weight:600}
-      #evalOverlay .ev-sub{text-align:center;font-size:13px;color:var(--ink-dim);margin:4px 0 10px}
-      #evalOverlay .ev-h2{font-weight:700;font-size:14.5px;margin:18px 0 6px;color:var(--accent)}
-      #evalOverlay .ev-h3{font-weight:600;font-size:13.5px;margin:12px 0 6px}
-      #evalOverlay .ev-note{font-size:12px;color:var(--ink-muted);font-style:italic;margin:0 0 6px}
-      #evalOverlay .ev-tbl{width:100%;border-collapse:collapse;font-size:13px;margin-bottom:6px}
-      #evalOverlay .ev-tbl th,#evalOverlay .ev-tbl td{border:1px solid var(--border);padding:6px 8px;vertical-align:middle;text-align:left}
-      #evalOverlay .ev-tbl th{background:rgba(212,165,116,.1);font-size:12px;font-weight:600}
-      #evalOverlay .ev-g td{background:rgba(212,165,116,.07);font-weight:700}
-      #evalOverlay .ev-req{font-size:12px;color:var(--ink-dim)}
-      #evalOverlay .ev-info td:nth-child(odd){color:var(--ink-muted);width:130px;font-size:12.5px}
-      #evalOverlay .ev-in{width:100%;background:var(--bg-card);border:1px solid var(--border);border-radius:6px;padding:6px 8px;color:var(--ink);font-family:inherit;font-size:13px}
-      #evalOverlay .ev-in:disabled{background:transparent;border-color:transparent;color:var(--ink);opacity:1}
-      #evalOverlay .ev-num{text-align:center;font-weight:600}
-      #evalOverlay .ev-num.ev-bad{border-color:var(--danger);background:rgba(229,115,115,.12)}
-      #evalOverlay .ev-ta{resize:vertical;min-height:44px}
-      #evalOverlay .ev-lv td,#evalOverlay .ev-lv th{font-size:12px;padding:4px 8px}
-      @media print{
-        body.ev-printing > *:not(#evalOverlay){display:none!important}
-        body.ev-printing #evalOverlay{position:static;background:#fff;padding:0;overflow:visible}
-        body.ev-printing #evalOverlay .ev-panel{border:none;box-shadow:none;max-width:none;padding:0;background:#fff;color:#000}
-        body.ev-printing #evalOverlay .ev-bar{display:none}
-        body.ev-printing #evalOverlay *{color:#000!important}
-        body.ev-printing #evalOverlay .ev-in{border:none;background:transparent}
-        @page{size:A4;margin:12mm}
-      }
-    </style>
     <div class="ev-panel">
       <div class="ev-bar">
         <span class="badge" style="background:${S.bg};color:${S.c}">${S.t}</span>
-        <span style="font-size:12px;color:var(--ink-muted);flex:1;min-width:200px">${escapeHtml(camp.name)} · ${meta}</span>
+        <span style="font-size:12px;color:var(--ink-muted);flex:1;min-width:200px">${escapeHtml(camp.name)}${meta?' · '+meta:''}</span>
         ${btns.join('')}
       </div>
-      ${st==='returned'&&sh.returnNote?`<div style="padding:10px 12px;border:1px solid rgba(229,115,115,.4);background:rgba(229,115,115,.08);border-radius:8px;color:var(--danger);font-size:13px;margin-bottom:12px">↩ Nhân sự trả lại: ${v(sh.returnNote)}</div>`:''}
-      ${!canMgr && !isAdm && st!=='approved' && st!=='submitted' && !_evCanFill() ? `<div class="ev-note">Tài khoản chỉ có quyền Xem — cần quyền Sửa để làm bài.</div>`:''}
+      ${sh.returnNote && ['returned','submitted'].includes(st)?`<div class="ev-noprint" style="padding:10px 12px;border:1px solid rgba(229,115,115,.4);background:rgba(229,115,115,.08);border-radius:8px;color:var(--danger);font-size:13px;margin-bottom:12px">↩ ${st==='returned'?'Nhân sự trả lại':'Người duyệt cuối trả lại'}: ${v(sh.returnNote)}</div>`:''}
+      ${!canMgr && !isAdm && !iAmFinal && ['none','draft','returned'].includes(st) && !_evCanFill() ? `<div class="ev-note ev-noprint">Tài khoản chỉ có quyền Xem — cần quyền Sửa để làm bài.</div>`:''}
       ${formHtml}
     </div>`;
   document.body.appendChild(ov);
   document.body.style.overflow='hidden';
-  window._evCur = {campId, empId, deptId:m.deptId, sheet:sh, isLM};
+  window._evCur = {campId, empId, deptId:m.deptId, sheet:sh, isLM, def, camp};
   ov.querySelectorAll('[data-part]').forEach(el=>{
     const p=el.dataset.part;
     const ok = p==='mgr' ? canMgr : p==='hr' ? canHr : p==='title' ? canTitle : false;
@@ -26071,53 +26434,55 @@ window._evOpenSheet = function(campId, empId){
 
 function _evCollect(){
   const cur=window._evCur; if(!cur) return null;
-  const sh=JSON.parse(JSON.stringify(cur.sheet));
-  const ov=document.getElementById('evalOverlay');
+  const sh=_evClone(cur.sheet);
+  const ov=document.getElementById('evalOverlay'); if(!ov) return sh;
   ov.querySelectorAll('[data-ev]').forEach(el=>{
     if(el.disabled) return;
     if(el.type==='radio'){ if(!el.checked) return; }
     const path=el.dataset.ev.split('.');
     let o=sh; for(let i=0;i<path.length-1;i++){ o[path[i]]=o[path[i]]||{}; o=o[path[i]]; }
-    o[path[path.length-1]] = el.type==='number' && el.classList.contains('ev-num') ? (el.value===''?'':_evNum(el.value)) : el.value;
+    o[path[path.length-1]] = el.classList.contains('ev-num') ? (el.value===''?'':_evNum(el.value)) : el.value;
   });
   return sh;
 }
 window._evRecalc = function(){
-  const ov=document.getElementById('evalOverlay'); if(!ov||!window._evCur) return;
+  const ov=document.getElementById('evalOverlay'); const cur=window._evCur; if(!ov||!cur) return;
   let bad=false;
   ov.querySelectorAll('.ev-num').forEach(el=>{
     const n=_evNum(el.value), mx=parseFloat(el.dataset.max);
     const b = el.value!=='' && (n===null || n<0 || n>mx);
     el.classList.toggle('ev-bad', b); if(b) bad=true;
   });
-  const sh=_evCollect() || window._evCur.sheet;
-  const val=(base,k)=>{ const o = base==='sc'?sh.sc:(sh.hr||{}).sc; return _evNum((o||{})[k]); };
-  ov.querySelectorAll('.ev-gsum').forEach(td=>{ const ks=td.dataset.keys.split(','); let s=0; ks.forEach(k=>{s+=val(td.dataset.base,k)||0;}); td.textContent=Math.round(s*10)/10; });
-  const t=_evTotals(sh);
+  const sh=_evCollect();
+  ov.querySelectorAll('.ev-gsum').forEach(td=>{ let s=0; td.dataset.keys.split(',').forEach(k=>{ s+=_evNum(sh.sc?.[k])||0; }); td.textContent=Math.round(s*10)/10; });
+  const t=_evTotals(sh, cur.camp);
   const set=(id,x)=>{ const el=document.getElementById(id); if(el) el.textContent=x; };
   set('ev_tot_sc', t.mgr); set('ev_tot_hr_sc', t.hr);
   set('ev_sum_mgr', t.mgr); set('ev_sum_hr', t.hr); set('ev_sum_all', t.total);
-  // gợi ý danh hiệu theo tiêu chuẩn của mẫu
+  // gợi ý danh hiệu: danh hiệu 1 ≥90%, danh hiệu 2 ≥80%, dòng cuối = chưa đạt
+  const titles=(cur.def.titles||[]).map(x=>x.v); const T1=titles[0]||'', T2=titles[1]||T1, TL=titles[titles.length-1]||'';
+  const pct = t.max ? t.total/t.max*100 : 0;
   let sug='';
-  if(window._evCur.isLM){
+  if(cur.isLM){
     const disc=_evNum(sh.hr?.stats?.st4);
-    sug = t.total>=90 ? 'Quản lý Xuất sắc' : t.total>=80 ? 'Quản lý Tiên tiến' : 'Chưa đạt danh hiệu';
-    if(disc && disc>0 && sug!=='Chưa đạt danh hiệu') sug+=' (lưu ý: có vi phạm kỷ luật trong kỳ)';
+    sug = pct>=90 ? T1 : pct>=80 ? T2 : TL;
+    if(disc && disc>0 && sug!==TL) sug+=' (lưu ý: có vi phạm kỷ luật trong kỳ)';
   } else {
-    const conds=EVAL_STAFF_COND.map(c=>sh.cond?.[c.k]);
+    const conds=(cur.def.cond||[]).map(c=>sh.cond?.[c.k]);
     const condOk=conds.every(x=>x==='yes'); const anyNo=conds.includes('no');
-    const ach=!!((sh.notes?.n1||'').trim()||(sh.notes?.n2||'').trim());
-    if(anyNo) sug='Chưa đạt danh hiệu (có điều kiện "Không")';
-    else if(t.total>=90 && condOk && ach) sug='Nhân viên Xuất sắc';
-    else if(t.total>=80) sug = condOk ? 'Nhân viên Tiên tiến' : 'Nhân viên Tiên tiến (cần tích đủ điều kiện mục II)';
-    else sug='Chưa đạt danh hiệu';
-    if(t.total>=90 && condOk && !ach) sug='Nhân viên Tiên tiến — muốn đề xuất Xuất sắc cần ghi ít nhất 1 thành tích nổi bật';
+    const nk=(cur.def.notes||[]).slice(0,2).map(n=>n.k);
+    const ach=nk.some(k=>(sh.notes?.[k]||'').trim());
+    if(anyNo) sug=TL+' (có điều kiện "Không")';
+    else if(pct>=90 && condOk && ach) sug=T1;
+    else if(pct>=90 && condOk && !ach) sug=T2+' — muốn đề xuất '+T1+' cần ghi ít nhất 1 thành tích nổi bật';
+    else if(pct>=80) sug = condOk ? T2 : T2+' (cần tích đủ điều kiện)';
+    else sug=TL;
   }
   set('ev_suggest', '💡 Gợi ý theo tiêu chuẩn: '+sug+(bad?' · ⚠️ Có điểm vượt mức tối đa':''));
 };
 
 window._evCloseSheet = function(){
-  const ov=document.getElementById('evalOverlay'); if(ov) ov.remove();
+  document.getElementById('evalOverlay')?.remove();
   document.body.style.overflow='';
   window._evCur=null;
   render();
@@ -26131,37 +26496,42 @@ window._evPrintSheet = function(){
 
 window._evSaveSheet = function(mode){
   const cur=window._evCur; if(!cur) return;
-  const camp=window._evalCamps[cur.campId];
+  const camp=window._evalCamps[cur.campId]; const def=cur.def;
   const sh=_evCollect();
   const ov=document.getElementById('evalOverlay');
   if(ov.querySelector('.ev-num.ev-bad')) return toast('Có ô điểm vượt mức tối đa hoặc không hợp lệ','error');
-  const mgrKeys=_evCritKeys(cur.isLM?EVAL_LM_CRIT:EVAL_STAFF_CRIT);
-  const missMgr=mgrKeys.filter(k=>_evNum(sh.sc?.[k])===null).length;
+  const missMgr=_evCritItems(def).filter(i=>_evNum(sh.sc?.[i.k])===null).length;
   const isAdm=_evIsAdmin();
   if(mode==='submit' || mode==='approve'){
     if(missMgr) return toast('Còn '+missMgr+' tiêu chí chưa chấm điểm','error');
-    if(!cur.isLM){ const miss=EVAL_STAFF_COND.filter(c=>!sh.cond?.[c.k]).length; if(miss) return toast('Mục II: còn '+miss+' điều kiện chưa tích Có/Không','error'); }
-    if(!sh.title) return toast('Chọn danh hiệu đề xuất (mục '+(cur.isLM?'IV':'V')+')','error');
+    if(!cur.isLM){ const miss=(def.cond||[]).filter(c=>!sh.cond?.[c.k]).length; if(miss) return toast('Còn '+miss+' điều kiện chưa tích Có/Không','error'); }
+    if(!sh.title) return toast('Chọn danh hiệu đề xuất','error');
   }
   if(mode==='approve' && cur.isLM){
-    const missHr=EVAL_LM_HR_CRIT.filter(i=>_evNum(sh.hr?.sc?.[i.k])===null).length;
-    if(missHr) return toast('Phần III (Nhân sự): còn '+missHr+' tiêu chí chưa chấm','error');
+    const missHr=(def.hrCrit||[]).filter(i=>_evNum(sh.hr?.sc?.[i.k])===null).length;
+    if(missHr) return toast('Phần Nhân sự: còn '+missHr+' tiêu chí chưa chấm','error');
   }
-  const t=_evTotals(sh); sh.mgrTotal=t.mgr; sh.hrTotal=t.hr; sh.total=t.total;
+  const t=_evTotals(sh, camp); sh.mgrTotal=t.mgr; sh.hrTotal=t.hr; sh.total=t.total; sh.maxTotal=t.max;
   const now=Date.now(); const me=_evUserName();
-  if(['none','draft','returned'].includes(_evStatus(sh)) && !isAdm){ sh.filledBy=window.currentUser?.uid||''; sh.filledByName=me; }
+  if(['none','draft','returned'].includes(_evStatus(sh)) && !isAdm){ sh.filledBy=_evMyUid(); sh.filledByName=me; }
+  let finalTo=null;
   if(mode==='draft'){ if(_evStatus(sh)==='none') sh.status='draft'; }
   else if(mode==='submit'){ sh.status='submitted'; sh.submittedAt=now; sh.submittedBy=me; sh.returnNote=''; }
   else if(mode==='adminSave'){ if(_evStatus(sh)==='none') sh.status='draft'; if(!sh.filledByName) sh.filledByName=me; }
   else if(mode==='approve'){
     if(!sh.filledByName) sh.filledByName=me;
     if(!sh.submittedAt){ sh.submittedAt=now; sh.submittedBy=me; }
-    sh.status='approved'; sh.approvedAt=now; sh.approvedBy=me;
+    sh.hrApprovedAt=now; sh.hrApprovedBy=me; sh.returnNote='';
+    finalTo=_evFinalApproverFor(cur.empId, sh.form);
+    if(finalTo){ sh.status='hrApproved'; sh.finalBy=finalTo; }
+    else { sh.status='approved'; sh.finalBy=null; sh.approvedAt=now; sh.approvedBy=me; sh.kpiSynced=true; }
   }
   _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{
     if(!ok) return;
-    if(mode==='approve') _evUpsertKpi(camp, cur.empId, sh);
-    toast(mode==='submit'?'✅ Đã nộp — chuyển sang Đang xem xét':mode==='approve'?'✅ Đã duyệt — đã ghi vào hồ sơ nhân viên':'💾 Đã lưu');
+    if(mode==='approve' && !finalTo) _evUpsertKpi(camp, cur.empId, sh);
+    toast(mode==='submit'?'✅ Đã nộp — chuyển sang Đang xem xét'
+      : mode==='approve'?(finalTo?'✅ Đã duyệt — chuyển '+finalTo.name+' duyệt cuối':'✅ Đã duyệt — đã ghi vào hồ sơ nhân viên')
+      : '💾 Đã lưu');
     if(mode==='draft' || mode==='adminSave'){ window._evCur.sheet=sh; } else _evCloseSheet();
   });
 };
@@ -26172,12 +26542,36 @@ window._evReturnSheet = function(){
   const sh=_evCollect(); sh.status='returned'; sh.returnNote=note.trim(); sh.returnedAt=Date.now();
   _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{ if(ok){ toast('↩ Đã trả lại bộ phận'); _evCloseSheet(); } });
 };
+// Người duyệt cuối
+window._evFinalApprove = function(){
+  const cur=window._evCur; if(!cur) return;
+  const camp=window._evalCamps[cur.campId];
+  const sh=_evClone(cur.sheet);
+  if(sh.status!=='hrApproved') return;
+  if(!_evIsAdmin() && !_evIsMe(sh.finalBy)) return toast('Bạn không phải người duyệt cuối của bài này','error');
+  const now=Date.now();
+  sh.status='approved'; sh.approvedAt=now; sh.approvedBy=_evUserName(); sh.returnNote='';
+  sh.kpiSynced = _evIsAdmin(); // không phải admin → máy admin tự ghi bản ghi điểm khi nhận được
+  _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{
+    if(!ok) return;
+    if(_evIsAdmin()) _evUpsertKpi(camp, cur.empId, sh);
+    toast('✅ Đã duyệt cuối'); _evCloseSheet();
+  });
+};
+window._evFinalReturn = function(){
+  const cur=window._evCur; if(!cur) return;
+  const note=prompt('Lý do trả lại cho Nhân sự:','');
+  if(note===null) return;
+  const sh=_evClone(cur.sheet); sh.status='submitted'; sh.returnNote=note.trim(); sh.returnedAt=Date.now(); sh.hrApprovedAt=null; sh.hrApprovedBy='';
+  _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{ if(ok){ toast('↩ Đã trả lại Nhân sự'); _evCloseSheet(); } });
+};
 window._evUnapprove = function(){
   const cur=window._evCur; if(!cur) return;
-  confirmDialog('Bỏ duyệt bài này?','Bài quay về "Đang xem xét" và bị gỡ khỏi hồ sơ nhân viên + thống kê điểm.',()=>{
+  confirmDialog('Thu hồi duyệt bài này?','Bài quay về "Đang xem xét"'+(cur.sheet.status==='approved'?' và bị gỡ khỏi hồ sơ nhân viên + thống kê điểm':'')+'.',()=>{
     const camp=window._evalCamps[cur.campId];
-    const sh=JSON.parse(JSON.stringify(cur.sheet)); sh.status='submitted'; sh.approvedAt=null; sh.approvedBy='';
-    _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{ if(ok){ _evRemoveKpi(camp, cur.empId); toast('Đã bỏ duyệt'); _evCloseSheet(); } });
+    const wasApproved = cur.sheet.status==='approved';
+    const sh=_evClone(cur.sheet); sh.status='submitted'; sh.approvedAt=null; sh.approvedBy=''; sh.hrApprovedAt=null; sh.hrApprovedBy=''; sh.kpiSynced=false;
+    _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{ if(ok){ if(wasApproved) _evRemoveKpi(camp, cur.empId); toast('Đã thu hồi duyệt'); _evCloseSheet(); } });
   });
 };
 
@@ -26190,27 +26584,29 @@ window._evalProfileCard = function(e){
   });
   if(!list.length) return '';
   list.sort((a,b)=>(b.c.year||0)-(a.c.year||0) || (b.sh.approvedAt||0)-(a.sh.approvedAt||0));
-  const canOpen = _evIsAdmin() || (window.canDo('perfReview') && _evCanSeeDept(list[0].c.members?.[e.id]?.deptId));
   return `<div class="card" style="margin-top:16px">
     <div class="card-head"><div>
       <div class="card-title">🏅 Đánh giá <em>danh hiệu</em></div>
       <div class="card-sub">${list.length} bài đánh giá đã duyệt</div>
     </div></div>
     <table class="tbl"><thead><tr><th>Đợt</th><th>Kỳ</th><th>Phiếu</th><th>Danh hiệu</th><th style="text-align:right">Điểm</th><th>Duyệt</th><th></th></tr></thead><tbody>
-    ${list.map(x=>`<tr>
+    ${list.map(x=>{
+      const t=_evTotals(x.sh, x.c);
+      const canOpen = _evIsAdmin() || _evCanSeeRow(x.c.members?.[e.id]||{}, x.sh);
+      return `<tr>
       <td>${escapeHtml(x.c.name)}</td><td>${escapeHtml(x.c.period||'')}</td>
       <td>${x.sh.form==='lm'?'Line Manager':'Nhân viên'}</td>
       <td><b style="color:${/Xuất sắc/.test(x.sh.title)?'var(--success)':/Tiên tiến/.test(x.sh.title)?'var(--accent)':'var(--ink-muted)'}">${escapeHtml(x.sh.title||'—')}</b></td>
-      <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${_evTotals(x.sh).total}</td>
-      <td style="font-size:12px;color:var(--ink-muted)">${x.sh.approvedAt?new Date(x.sh.approvedAt).toLocaleDateString('vi-VN'):''}</td>
+      <td style="text-align:right;font-family:'JetBrains Mono',monospace;font-weight:600">${t.total}${t.max&&t.max!==100?'/'+t.max:''}</td>
+      <td style="font-size:12px;color:var(--ink-muted)">${x.sh.approvedAt?new Date(x.sh.approvedAt).toLocaleDateString('vi-VN'):''}${x.sh.approvedBy?' · '+escapeHtml(x.sh.approvedBy):''}</td>
       <td style="text-align:right">${canOpen?`<button class="btn" style="font-size:12px;padding:5px 10px" onclick="_evOpenSheet('${x.c.id}','${e.id}')">📄 Xem bài</button>`:''}</td>
-    </tr>`).join('')}
+    </tr>`;}).join('')}
     </tbody></table></div>`;
 };
 
 function renderPerfReview(main){
   const isAdm = _evIsAdmin();
-  if(!isAdm && !window.canDo('perfReview')){
+  if(!isAdm && !window.canDo('perfReview') && !window._evIsFinalApproverMe()){
     main.innerHTML='<div class="topbar"><div class="topbar-left"><h1 class="page-title">🔒 Không có quyền</h1><div class="page-sub">Bạn không được cấp quyền truy cập module Performance Review</div></div></div>';
     return;
   }
@@ -40246,6 +40642,7 @@ fbAuth.onAuthStateChanged(async user => {
             if(pg==='settings'||pg==='accounts') return;
             if(pg==='dashboard'){ item.style.display = perms.dashboard==='none'?'none':''; return; }
             // Map data-page → permission key (nav uses data-page for routing, perms use module keys)
+            if(pg==='perfReview' && typeof window._evIsFinalApproverMe==='function' && window._evIsFinalApproverMe()){ item.style.display=''; return; }
             const permKey = pg === 'analytics' ? 'plreview' : pg;
             const lvl = perms[permKey] || 'none';
             item.style.display = lvl === 'none' ? 'none' : '';
@@ -41120,7 +41517,7 @@ fbAuth.onAuthStateChanged(async user => {
             snap.docChanges().forEach(change=>{
               const docId = change.doc.id;
               // v232: Bài đánh giá theo bộ phận — doc riêng, không đụng DB/localStorage
-              if(docId.startsWith('evalr_') || docId.startsWith('evals_')){ try{ window._evalOnDocChange && window._evalOnDocChange(change); }catch(_e){ console.warn('[eval]',_e); } return; }
+              if(docId.startsWith('evalr_') || docId.startsWith('evals_')){ /* gồm cả evalr__cfg */ try{ window._evalOnDocChange && window._evalOnDocChange(change); }catch(_e){ console.warn('[eval]',_e); } return; }
               // 🚨 FIX ĐỒNG BỘ XOÁ REALTIME: khi máy khác xoá item → doc _tombstones đổi → cập nhật
               // tombstone local NGAY, để item đã xoá không bị hồi sinh (trước đây listener bỏ qua doc này).
               if(docId === '_tombstones'){
@@ -41758,7 +42155,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v232'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v232'
+window.APP_BUILD = 'v235'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v235'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
