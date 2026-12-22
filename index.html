@@ -26306,9 +26306,9 @@ function _evFERender(){
       <div class="ev-h3">Chỉ số (Nhân sự nhập số liệu)</div>
       ${simpleList(t+'.hrStats', def.hrStats||[], 'hrstat', 'Chỉ số', 'Tên chỉ số')}
       <div class="ev-h3">Chấm điểm</div>
-      <table class="ev-tbl"><tr><th style="width:170px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:170px">Căn cứ đối chiếu</th><th style="width:80px">Tối đa</th><th style="width:110px"></th></tr>
-      ${(def.hrCrit||[]).map((it,i)=>`<tr><td>${inp(t+'.hrCrit.'+i+'.name',it.name,'Tên tiêu chí')}</td><td>${ta(t+'.hrCrit.'+i+'.req',it.req)}</td><td>${inp(t+'.hrCrit.'+i+'.basis',it.basis)}</td><td>${nIn(t+'.hrCrit.'+i+'.max',it.max)}</td><td>${ctl(t+'.hrCrit',i,def.hrCrit.length)}</td></tr>`).join('')}
-      <tr class="ev-g"><td colspan="3">CỘNG PHẦN NHÂN SỰ</td><td style="text-align:center" id="evFEtotHr">${_evMax(def.hrCrit||[])}</td><td></td></tr></table>
+      <table class="ev-tbl"><tr><th style="width:170px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:80px">Tối đa</th><th style="width:110px"></th></tr>
+      ${(def.hrCrit||[]).map((it,i)=>`<tr><td>${inp(t+'.hrCrit.'+i+'.name',it.name,'Tên tiêu chí')}</td><td>${ta(t+'.hrCrit.'+i+'.req',it.req)}</td><td>${nIn(t+'.hrCrit.'+i+'.max',it.max)}</td><td>${ctl(t+'.hrCrit',i,def.hrCrit.length)}</td></tr>`).join('')}
+      <tr class="ev-g"><td colspan="2">CỘNG PHẦN NHÂN SỰ</td><td style="text-align:center" id="evFEtotHr">${_evMax(def.hrCrit||[])}</td><td></td></tr></table>
       <button class="btn" style="font-size:12px" onclick="_evFEAdd('${t}.hrCrit','hritem')">＋ Thêm tiêu chí Nhân sự</button>
       <div class="ev-h3">Nhận xét của Nhân sự</div>
       ${simpleList(t+'.hrNotes', def.hrNotes||[], 'hrnote', 'Nội dung', 'Nội dung nhận xét')}
@@ -26472,13 +26472,13 @@ window._evOpenSheet = function(campId, empId, overrideSheet){
       formHtml += `<table class="ev-tbl"><tr><th>Chỉ số</th><th style="width:160px">Số liệu</th><th>Chỉ số</th><th style="width:160px">Số liệu</th></tr>${rowsH}</table>`;
     }
     formHtml += `<div class="ev-h3">Chấm điểm</div>
-      <table class="ev-tbl"><tr><th style="width:36px">TT</th><th style="width:150px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:150px">Căn cứ đối chiếu</th><th style="width:60px">Tối đa</th><th style="width:90px">Điểm</th></tr>
-      ${(def.hrCrit||[]).map((i,n)=>`<tr><td>${n+1}</td><td>${v(i.name)}</td><td class="ev-req">${v(i.req)}</td><td class="ev-req">${v(i.basis)}</td><td style="text-align:center">${i.max}</td><td>${num('hr.sc.'+i.k, sh.hr.sc?.[i.k], i.max, 'hr')}</td></tr>`).join('')}
-      <tr class="ev-g"><td></td><td colspan="3">CỘNG PHẦN NHÂN SỰ</td><td style="text-align:center">${hrMax}</td><td id="ev_tot_hr_sc" style="font-size:15px;text-align:center"></td></tr></table>
+      <table class="ev-tbl"><tr><th style="width:36px">TT</th><th style="width:150px">Tiêu chí</th><th>Yêu cầu cụ thể</th><th style="width:60px">Tối đa</th><th style="width:90px">Điểm</th></tr>
+      ${(def.hrCrit||[]).map((i,n)=>`<tr><td>${n+1}</td><td>${v(i.name)}</td><td class="ev-req">${v(i.req)}</td><td style="text-align:center">${i.max}</td><td>${num('hr.sc.'+i.k, sh.hr.sc?.[i.k], i.max, 'hr')}</td></tr>`).join('')}
+      <tr class="ev-g"><td></td><td colspan="2">CỘNG PHẦN NHÂN SỰ</td><td style="text-align:center">${hrMax}</td><td id="ev_tot_hr_sc" style="font-size:15px;text-align:center"></td></tr></table>
       <div class="ev-h3">Nhận xét của Nhân sự</div>
       <table class="ev-tbl"><tr><th style="width:240px">Nội dung</th><th>Ghi rõ</th></tr>
       ${(def.hrNotes||[]).map(n=>`<tr><td>${v(n.t)}</td><td>${ta('hr.notes.'+n.k, sh.hr.notes?.[n.k],'hr')}</td></tr>`).join('')}
-      <tr><td>Ý kiến về đề xuất của Quản lý</td><td>
+      <tr><td>Ý kiến của Nhân sự</td><td>
         <label style="margin-right:14px"><input type="radio" name="ev_agree" data-ev="hr.agree" data-part="hr" value="yes" ${sh.hr.agree==='yes'?'checked':''}> Đồng ý</label>
         <label><input type="radio" name="ev_agree" data-ev="hr.agree" data-part="hr" value="no" ${sh.hr.agree==='no'?'checked':''}> Không đồng ý, lý do:</label>
         ${ta('hr.reason', sh.hr.reason,'hr')}</td></tr></table>`
@@ -42436,7 +42436,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v243'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v243'
+window.APP_BUILD = 'v245'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v245'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
