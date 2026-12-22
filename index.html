@@ -26506,8 +26506,8 @@ window._evOpenSheet = function(campId, empId, overrideSheet){
   ].filter(Boolean).join(' · ');
   const btns = [];
   btns.push(`<button class="btn" onclick="_evCloseSheet()">✕ Đóng</button>`);
-  btns.push(`<button class="btn" onclick="_evPrintSheet()">🖨️ In</button>`);
-  if(canMgr && !isAdm) btns.push(`<button class="btn" onclick="_evSaveSheet('draft')">💾 Lưu nháp</button>`, `<button class="btn btn-primary" onclick="_evSaveSheet('submit')">✅ Xong</button>`);
+  if(isAdm) btns.push(`<button class="btn" onclick="_evPrintSheet()">🖨️ In</button>`); // v248: In/Lưu chỉ admin
+  if(canMgr && !isAdm) btns.push(`<button class="btn btn-primary" onclick="_evSaveSheet('submit')">✍️ Ký</button>`);
   if(iAmFinal && !isAdm) btns.push(`<button class="btn btn-danger" onclick="_evFinalReturn()">↩ Trả lại Nhân sự</button>`, `<button class="btn btn-primary" onclick="_evFinalApprove()">✅ Duyệt cuối</button>`);
   if(isAdm){
     if(st==='hrApproved'){
@@ -26689,7 +26689,7 @@ window._evSaveSheet = function(mode){
   _evWriteSheet(cur.campId, cur.deptId, cur.empId, sh).then(ok=>{
     if(!ok) return;
     if(mode==='approve' && !finalTo) _evUpsertKpi(camp, cur.empId, sh);
-    toast(mode==='submit'?'✅ Đã nộp — chuyển sang Đang xem xét'
+    toast(mode==='submit'?'✍️ Đã ký — chuyển sang Đang xem xét'
       : mode==='approve'?(finalTo?'✅ Đã duyệt — chuyển '+finalTo.name+' duyệt cuối':'✅ Đã duyệt — đã ghi vào hồ sơ nhân viên')
       : '💾 Đã lưu');
     window._evDirty=false;
@@ -42471,7 +42471,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v246'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v246'
+window.APP_BUILD = 'v248'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v248'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
