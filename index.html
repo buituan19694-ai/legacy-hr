@@ -26396,6 +26396,7 @@ function _evInjectCss(){
 }
 
 window._evOpenSheet = function(campId, empId, overrideSheet){
+  if(window._evNeedPw && window._evNeedPw()){ toast('🔒 Vào Performance Review và nhập mật khẩu trước','error'); return; }
   if(_evSheet(campId, empId)?.special) return _evSpecialView(campId, empId);
   const camp=window._evalCamps[campId]; const m=camp?.members?.[empId]; const e=empById(empId);
   if(!camp||!m||!e) return toast('Không tìm thấy bài','error');
@@ -26798,6 +26799,7 @@ window._evSpecialCancel = function(campId, empId){
   _evWriteSheet(campId, m.deptId, empId, sh).then(ok=>{ if(ok){ closeModal(); _evCloseSheet(true); toast('Đã huỷ giải đặc biệt'); } });
 };
 window._evSpecialView = function(campId, empId){
+  if(window._evNeedPw && window._evNeedPw()){ toast('🔒 Vào Performance Review và nhập mật khẩu trước','error'); return; }
   const camp=window._evalCamps[campId]; const m=camp?.members?.[empId]; const e=empById(empId); const sh=_evSheet(campId, empId);
   if(!camp||!m||!e||!sh) return;
   const isAdm=_evIsAdmin();
@@ -26875,10 +26877,36 @@ window._evalProfileCard = function(e){
     </tbody></table></div>`;
 };
 
+// v246: mật khẩu vào Performance Review — đặt theo từng tài khoản trong phân quyền (giống Manning)
+window._evNeedPw = function(){
+  if(typeof window.isAdmin==='function' && window.isAdmin()) return false;
+  const pw=(window.currentUserData?.permissions||{}).perfEvalPassword||'';
+  return !!pw && !window._perfEvalUnlocked;
+};
+window._submitEvalPw = function(){
+  const el=document.getElementById('_evGatePw'); const val=el?(el.value||''):'';
+  const pw=(window.currentUserData?.permissions||{}).perfEvalPassword||'';
+  if(val===pw){ window._perfEvalUnlocked=true; render(); }
+  else { const err=document.getElementById('_evGateErr'); if(err){ err.textContent='Sai mật khẩu, thử lại.'; err.style.display='block'; } if(el){ el.value=''; el.focus(); } }
+};
 function renderPerfReview(main){
   const isAdm = _evIsAdmin();
   if(!isAdm && !window.canDo('perfReview') && !window._evIsFinalApproverMe()){
     main.innerHTML='<div class="topbar"><div class="topbar-left"><h1 class="page-title">🔒 Không có quyền</h1><div class="page-sub">Bạn không được cấp quyền truy cập module Performance Review</div></div></div>';
+    return;
+  }
+  if(!isAdm && window._evNeedPw()){
+    main.innerHTML = `
+      <div class="topbar"><div class="topbar-left"><h1 class="page-title">Performance <em>Review</em></h1><div class="page-sub">Khu vực cần mật khẩu</div></div></div>
+      <div class="card" style="max-width:420px;margin:48px auto;text-align:center;padding:34px 28px">
+        <div style="font-size:42px;margin-bottom:10px">🔒</div>
+        <div style="font-weight:700;font-size:16px;margin-bottom:6px">Nhập mật khẩu để vào Performance Review</div>
+        <div style="font-size:12px;color:var(--ink-muted);margin-bottom:18px">Mật khẩu do Phòng Nhân tài & Văn hóa cung cấp</div>
+        <input id="_evGatePw" type="password" placeholder="Mật khẩu..." onkeydown="if(event.key==='Enter')_submitEvalPw()" style="width:100%;padding:11px 14px;border:1px solid var(--border);border-radius:8px;background:var(--bg-elev);color:var(--ink);font-size:15px;text-align:center;box-sizing:border-box;margin-bottom:10px">
+        <div id="_evGateErr" style="display:none;color:var(--danger);font-size:12px;margin-bottom:10px"></div>
+        <button class="btn btn-primary" style="width:100%" onclick="_submitEvalPw()">🔓 Mở khóa</button>
+      </div>`;
+    setTimeout(()=>{ const el=document.getElementById('_evGatePw'); if(el) el.focus(); }, 60);
     return;
   }
   if(!isAdm) return window.renderEvalTab(main); // bộ phận: chỉ thấy bài đánh giá của BP mình
@@ -33354,6 +33382,8 @@ window.openAccountModal = async function(uid=null){
             <label style="display:inline-flex;align-items:center;gap:4px;margin:3px 10px 3px 0;font-size:12px;font-weight:600;cursor:pointer;color:var(--accent)"><input type="checkbox" id="_permEvDeptAll" ${allChecked?'checked':''} onchange="document.querySelectorAll('._permEvDeptCb').forEach(cb=>{cb.checked=this.checked})" style="accent-color:var(--accent)"> Tất cả</label>
             ${deptCheckboxes}
           </div>
+          <div style="font-size:11px;color:var(--ink-muted);margin:8px 0 6px">└ <strong>Mật khẩu</strong> vào Performance Review <span style="font-size:10px">(phải nhập đúng mới vào được · để trống = không cần mật khẩu)</span></div>
+          <input type="text" class="_permEvPassword" value="${escapeHtml(perms.perfEvalPassword||'')}" placeholder="Đặt mật khẩu cho tài khoản này..." style="width:280px;max-width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:6px;background:var(--bg-card);color:var(--ink);font-size:13px;font-family:'JetBrains Mono',monospace;box-sizing:border-box">
         </td>
       </tr>`;
     })() : '')
@@ -33534,6 +33564,11 @@ window.saveAccount = async function(uid){
   const perfEvalDepts = Array.from(evDeptCbs).map(cb=>cb.value);
   if(perfEvalDepts.length > 0) perms.perfEvalDepts = perfEvalDepts;
   else delete perms.perfEvalDepts;
+  // v246: mật khẩu vào Performance Review (rỗng = không cần)
+  const evPwEl = document.querySelector('._permEvPassword');
+  const perfEvalPassword = evPwEl ? (evPwEl.value||'').trim() : '';
+  if(perfEvalPassword) perms.perfEvalPassword = perfEvalPassword;
+  else delete perms.perfEvalPassword;
   // v178: năm được phép xem Manning (rỗng = tất cả năm)
   const mngYearCbs = document.querySelectorAll('._permMngYearCb:checked');
   const manningYears = Array.from(mngYearCbs).map(cb=>parseInt(cb.value)).filter(y=>!isNaN(y));
@@ -42436,7 +42471,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v245'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v245'
+window.APP_BUILD = 'v246'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v246'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
