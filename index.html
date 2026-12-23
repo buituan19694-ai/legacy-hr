@@ -25950,6 +25950,7 @@ function _evCampBody(camp){
       ${isAdm?`
         <button class="btn" onclick="_evPickMembers('${camp.id}')">👥 Chọn nhân viên (${Object.keys(camp.members||{}).length})</button>
         <button class="btn" onclick="_evApplyFormsToCamp('${camp.id}')" title="Đợt này đang dùng mẫu phiếu lúc tạo đợt">🔄 Dùng mẫu mới nhất</button>
+        <button class="btn" onclick="_evResetCamp('${camp.id}')" title="Xoá toàn bộ bài đã làm để gửi lại cho bộ phận (có sao lưu, hoàn tác được)">♻️ Reset bài làm</button>
         <button class="btn" onclick="_evEditCamp('${camp.id}')">✏️ Sửa</button>
         <button class="btn" onclick="_evToggleCamp('${camp.id}')">${camp.status==='closed'?'🔓 Mở lại đợt':'🔒 Đóng đợt'}</button>
         <button class="btn btn-danger" onclick="_evDeleteCamp('${camp.id}')">🗑</button>`:''}
@@ -26045,6 +26046,81 @@ window._evRestoreCamp = function(campId){
     window._evalCampSel=campId; closeModal(); render(); toast('✅ Đã khôi phục đợt "'+c.name+'"');
   });
 };
+/* ---------- v249: RESET BÀI LÀM của 1 đợt (sao lưu trước, hoàn tác được) ---------- */
+window._evResetCamp = function(campId){
+  if(!_evIsAdmin()) return;
+  const c=window._evalCamps[campId]; if(!c) return;
+  const sh=_evSheets(campId);
+  const cnt={}; Object.values(sh).forEach(x=>{ const k=x.special?'special':_evStatus(x); cnt[k]=(cnt[k]||0)+1; });
+  const nAll=Object.keys(sh).length;
+  const last=(c.resets||[])[0];
+  openModal(`
+    <div class="modal-head"><div class="modal-title">♻️ Reset <em>bài làm</em></div>
+      <div class="modal-sub">${escapeHtml(c.name)} — đưa tất cả nhân viên về <b>Chưa làm</b> để gửi lại cho các bộ phận. Danh sách NV, mẫu phiếu, người duyệt cuối giữ nguyên.</div></div>
+    <div style="font-size:13px;line-height:1.8;margin-bottom:10px">
+      Hiện có <b>${nAll}</b> bài: ${Object.entries(cnt).map(([k,n])=>`${k==='special'?'🏆 Giải đặc biệt':EVAL_STATUS[k]?.t||k} <b>${n}</b>`).join(' · ')||'—'}
+    </div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:12px"><input type="checkbox" id="evRsKeepSp" ${cnt.special?'':'disabled'}> Giữ lại giải đặc biệt (${cnt.special||0})</label>
+    <div style="padding:10px 12px;border:1px solid rgba(126,182,232,.45);background:rgba(126,182,232,.1);border-radius:8px;font-size:12.5px;margin-bottom:12px">💾 Toàn bộ bài hiện tại được <b>sao lưu</b> trước khi reset — bấm "Hoàn tác reset" để lấy lại nếu cần. Bài đã duyệt sẽ được gỡ khỏi hồ sơ NV và thống kê điểm.</div>
+    <div class="field" style="min-height:0"><label>Gõ <b>RESET</b> để xác nhận</label><input id="evRsConfirm" placeholder="RESET" autocomplete="off"></div>
+    <div class="modal-actions">
+      ${last?`<button class="btn left" onclick="_evUndoReset('${campId}')" title="Lấy lại bài trước lần reset ${new Date(last.at).toLocaleString('vi-VN')}">↩ Hoàn tác reset (${new Date(last.at).toLocaleString('vi-VN')})</button>`:''}
+      <button class="btn" onclick="closeModal()">Huỷ</button>
+      <button class="btn btn-danger" onclick="_evDoReset('${campId}')">♻️ Reset ${nAll} bài</button>
+    </div>`);
+};
+window._evDoReset = async function(campId){
+  if((document.getElementById('evRsConfirm')?.value||'').trim().toUpperCase()!=='RESET') return toast('Gõ RESET để xác nhận','error');
+  const keepSp=!!document.getElementById('evRsKeepSp')?.checked;
+  const c=window._evalCamps[campId]; if(!c || !window.fbDb) return;
+  const at=Date.now(); const docIds=[];
+  const btn=document.querySelector('.modal-actions .btn-danger'); if(btn){ btn.disabled=true; btn.textContent='Đang reset...'; }
+  try{
+    const docs=Object.entries(window._evalSheetDocs).filter(([id,d])=>d && d.campId===campId);
+    // 1) sao lưu TRƯỚC — lỗi ở đây thì dừng, không xoá gì
+    for(const [id,d] of docs){
+      const bkId='evalbk_'+_evSafe(campId)+'_'+at+'__'+_evSafe(d.deptId||'none');
+      await window.fbDb.collection('hrdata').doc(bkId).set(_evDeepClean(_sanitizeForFirebase({...d, _bkOf:id, _bkAt:at})));
+      docIds.push({bk:bkId, src:id});
+    }
+    // 2) gỡ bản ghi điểm của bài đã duyệt
+    Object.entries(_evSheets(campId)).forEach(([eid,x])=>{ if(x.status==='approved' && !x.special && !(keepSp&&x.special)) _evRemoveKpi(c, eid); });
+    // 3) xoá bài (giữ giải đặc biệt nếu chọn)
+    for(const [id,d] of docs){
+      const keep={}; if(keepSp) Object.entries(d.sheets||{}).forEach(([eid,x])=>{ if(x && x.special) keep[eid]=x; });
+      const nd={_evalSheetDoc:1, campId, deptId:d.deptId||'none', _evalAt:Date.now(), sheets:keep};
+      await window.fbDb.collection('hrdata').doc(id).set(_evDeepClean(nd));
+      window._evalSheetDocs[id]=nd;
+    }
+    // 4) ghi mốc reset vào đợt (để bỏ các bản nháp cũ trên máy bộ phận)
+    const c2={...c, resetAt:at, resets:[{at, by:_evUserName(), docs:docIds}, ...(c.resets||[])].slice(0,5)};
+    await _evWriteCamp(c2);
+    try{ Object.keys(localStorage).filter(k=>k.startsWith('evbk_'+_evSafe(campId)+'_')).forEach(k=>localStorage.removeItem(k)); }catch(_){}
+    closeModal(); render(); toast('♻️ Đã reset — tất cả NV về "Chưa làm". Có thể hoàn tác.');
+  }catch(err){
+    console.error('[eval] reset',err);
+    toast('❌ Reset thất bại ('+(err.code||err.message)+') — chưa xoá bài nào nếu lỗi ở bước sao lưu','error');
+    if(btn){ btn.disabled=false; btn.textContent='♻️ Thử lại'; }
+  }
+};
+window._evUndoReset = async function(campId){
+  const c=window._evalCamps[campId]; const last=(c?.resets||[])[0]; if(!last || !window.fbDb) return;
+  if(!confirm('Hoàn tác reset lúc '+new Date(last.at).toLocaleString('vi-VN')+'?\nBài đã làm SAU lần reset đó (nếu có) sẽ bị thay bằng bài cũ.')) return;
+  try{
+    for(const d of last.docs||[]){
+      const snap=await window.fbDb.collection('hrdata').doc(d.bk).get();
+      if(!snap.exists) continue;
+      const data=snap.data()||{}; delete data._bkOf; delete data._bkAt;
+      await window.fbDb.collection('hrdata').doc(d.src).set(data);
+      window._evalSheetDocs[d.src]=data;
+      Object.entries(data.sheets||{}).forEach(([eid,x])=>{ if(x && x.status==='approved' && !x.special && c.members?.[eid]) _evUpsertKpi(c, eid, x); });
+    }
+    const c2={...c, resetAt:null, resets:(c.resets||[]).slice(1)};
+    await _evWriteCamp(c2);
+    closeModal(); render(); toast('↩ Đã hoàn tác reset');
+  }catch(err){ console.error('[eval] undo reset',err); toast('❌ Hoàn tác thất bại: '+(err.code||err.message),'error'); }
+};
+
 window._evOpenTrash = function(){
   const del=Object.values(window._evalCamps).filter(c=>c.deleted).sort((a,b)=>(b.deletedAt||0)-(a.deletedAt||0));
   openModal(`<div class="modal-head"><div class="modal-title">🗑 Đợt <em>đã xoá</em></div><div class="modal-sub">Bài trong các đợt này vẫn còn nguyên — bấm Khôi phục để dùng lại</div></div>
@@ -26548,7 +26624,8 @@ window._evOpenSheet = function(campId, empId, overrideSheet){
   ov.addEventListener('input', ()=>{ window._evDirty=true; clearTimeout(window._evBkT); window._evBkT=setTimeout(_evLocalBackupSave, 600); });
   ov.addEventListener('change', ()=>{ window._evDirty=true; clearTimeout(window._evBkT); window._evBkT=setTimeout(_evLocalBackupSave, 300); });
   // Có bản nháp trên máy mới hơn bản trên hệ thống → mời khôi phục
-  const lb = !overrideSheet && (canMgr||canHr) ? _evLocalBackupGet(campId, empId) : null;
+  let lb = !overrideSheet && (canMgr||canHr) ? _evLocalBackupGet(campId, empId) : null;
+  if(lb && camp.resetAt && (lb.at||0) < camp.resetAt){ try{ localStorage.removeItem(_evLocalKey(campId, empId)); }catch(_){} lb=null; } // bản nháp từ trước khi reset → bỏ
   if(lb && (lb.at||0) > base0){
     const bar=ov.querySelector('.ev-bar');
     bar.insertAdjacentHTML('afterend', `<div id="evLocalBanner" class="ev-noprint" style="padding:10px 12px;border:1px solid rgba(126,182,232,.5);background:rgba(126,182,232,.12);border-radius:8px;font-size:13px;margin-bottom:12px;display:flex;gap:10px;align-items:center;flex-wrap:wrap">
@@ -42471,7 +42548,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v248'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v248'
+window.APP_BUILD = 'v249'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v249'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
