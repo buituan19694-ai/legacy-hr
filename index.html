@@ -25922,7 +25922,9 @@ function _evCampBody(camp){
   const canFill=_evCanFill();
   const tables = Object.keys(byDept).sort((a,b)=>deptName(a).localeCompare(deptName(b))).map(did=>`
     <div class="card" style="margin-bottom:14px;padding:14px 18px">
-      <div class="card-title" style="font-size:16px;margin-bottom:8px">${escapeHtml(deptName(did))} <span style="font-size:12px;color:var(--ink-muted);font-family:inherit">· ${byDept[did].length} NV</span></div>
+      <div class="card-title" style="font-size:16px;margin-bottom:8px;display:flex;align-items:center;gap:10px;flex-wrap:wrap">${escapeHtml(deptName(did))} <span style="font-size:12px;color:var(--ink-muted);font-family:inherit">· ${byDept[did].length} NV</span>
+        ${isAdm?`<button class="btn" style="font-size:12px;padding:5px 10px;margin-left:auto;font-family:inherit" onclick="_evEditDeptNote('${camp.id}','${did}')">📝 ${(camp.deptNotes||{})[did]?'Sửa ghi chú':'Ghi chú chỉ tiêu'}</button>`:''}</div>
+      ${_evDeptNoteBox(camp, did)}
       <table class="tbl"><thead><tr><th>Nhân viên</th><th>Phiếu</th><th>Trạng thái</th><th style="text-align:right">Điểm</th><th>Danh hiệu</th><th></th></tr></thead><tbody>
       ${byDept[did].sort((a,b)=>(a.e.name||'').localeCompare(b.e.name||'')).map(x=>{
         const st=_evStatus(x.sh); const S=EVAL_STATUS[st]; const tot=_evTotals(x.sh, camp);
@@ -26046,6 +26048,44 @@ window._evRestoreCamp = function(campId){
     window._evalCampSel=campId; closeModal(); render(); toast('✅ Đã khôi phục đợt "'+c.name+'"');
   });
 };
+/* ---------- v250: GHI CHÚ CHỈ TIÊU THEO BỘ PHẬN (bộ phận nào chỉ thấy của bộ phận đó) ---------- */
+function _evDeptNoteBox(camp, deptId){
+  const note=(camp.deptNotes||{})[deptId]||'';
+  // đếm danh hiệu bộ phận đang đề xuất (bài đã ký trở đi)
+  const sheets=_evSheets(camp.id); const cnt={};
+  Object.entries(camp.members||{}).forEach(([eid,m])=>{
+    if(m.deptId!==deptId) return; const x=sheets[eid]; if(!x) return;
+    if(!['submitted','hrApproved','approved'].includes(_evStatus(x))) return;
+    const t=x.special?('🏆 '+(x.award||'Giải đặc biệt')):(x.title||''); if(!t) return;
+    cnt[t]=(cnt[t]||0)+1;
+  });
+  const cntTxt=Object.entries(cnt).map(([t,n])=>`${escapeHtml(t)}: <b>${n}</b>`).join(' · ');
+  if(!note && !cntTxt) return '';
+  return `<div style="padding:10px 14px;border:1px solid rgba(212,165,116,.45);background:rgba(212,165,116,.1);border-radius:8px;margin-bottom:10px;font-size:13px;line-height:1.6">
+    ${note?`<div><b>📌 Chỉ tiêu / ghi chú của bộ phận:</b><div style="white-space:pre-wrap;margin-top:2px">${escapeHtml(note)}</div></div>`:''}
+    ${cntTxt?`<div style="${note?'margin-top:6px;':''}font-size:12px;color:var(--ink-dim)">Đã đề xuất: ${cntTxt}</div>`:''}
+  </div>`;
+}
+window._evEditDeptNote = function(campId, deptId){
+  if(!_evIsAdmin()) return;
+  const c=window._evalCamps[campId]; if(!c) return;
+  openModal(`<div class="modal-head"><div class="modal-title">📝 Ghi chú <em>chỉ tiêu</em></div>
+      <div class="modal-sub">${escapeHtml(deptName(deptId))} · ${escapeHtml(c.name)} — chỉ <b>bộ phận này</b> (và admin) nhìn thấy</div></div>
+    <div class="field full" style="min-height:0"><label>Nội dung</label>
+      <textarea id="evDeptNote" rows="6" placeholder="VD: Bộ phận được chọn tối đa 1 Nhân viên Xuất sắc và 2 Nhân viên Tiên tiến.">${escapeHtml((c.deptNotes||{})[deptId]||'')}</textarea></div>
+    <div class="modal-actions">
+      <button class="btn" onclick="closeModal()">Huỷ</button>
+      <button class="btn btn-primary" onclick="_evSaveDeptNote('${campId}','${deptId}')">Lưu</button>
+    </div>`);
+  setTimeout(()=>document.getElementById('evDeptNote')?.focus(),60);
+};
+window._evSaveDeptNote = function(campId, deptId){
+  const c=window._evalCamps[campId]; if(!c) return;
+  const txt=(document.getElementById('evDeptNote')?.value||'').trim();
+  const notes={...(c.deptNotes||{})}; if(txt) notes[deptId]=txt; else delete notes[deptId];
+  _evWriteCamp({...c, deptNotes:notes}).then(ok=>{ if(ok){ closeModal(); render(); toast('✅ Đã lưu ghi chú cho '+deptName(deptId)); } });
+};
+
 /* ---------- v249: RESET BÀI LÀM của 1 đợt (sao lưu trước, hoàn tác được) ---------- */
 window._evResetCamp = function(campId){
   if(!_evIsAdmin()) return;
@@ -26609,6 +26649,7 @@ window._evOpenSheet = function(campId, empId, overrideSheet){
       </div>
       ${sh.returnNote && ['returned','submitted'].includes(st)?`<div class="ev-noprint" style="padding:10px 12px;border:1px solid rgba(229,115,115,.4);background:rgba(229,115,115,.08);border-radius:8px;color:var(--danger);font-size:13px;margin-bottom:12px">↩ ${st==='returned'?'Nhân sự trả lại':'Người duyệt cuối trả lại'}: ${v(sh.returnNote)}</div>`:''}
       ${!canMgr && !isAdm && !iAmFinal && ['none','draft','returned'].includes(st) && !_evCanFill() ? `<div class="ev-note ev-noprint">Tài khoản chỉ có quyền Xem — cần quyền Sửa để làm bài.</div>`:''}
+      <div class="ev-noprint">${_evDeptNoteBox(camp, m.deptId)}</div>
       ${formHtml}
     </div>`;
   document.body.appendChild(ov);
@@ -42548,7 +42589,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v249'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v249'
+window.APP_BUILD = 'v250'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v250'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
