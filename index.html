@@ -33831,7 +33831,7 @@ window.deleteAccount = async function(uid, name){
     for(const [k,v] of Object.entries(THEMES)){ if(v.range && inRange(t, v.range)) return k; }
     return '';
   }
-  function cfg(){ return Object.assign({mode:'off', fx:true, greet:{}}, (window.DB&&DB.appTheme)||{}); }
+  function cfg(){ return Object.assign({mode:'off', fx:true, greet:{}}, ((typeof DB!=='undefined'&&DB&&DB.appTheme)||{})); }
   function activeTheme(){
     const c = window._themePreview || cfg();
     if(THEMES[c.mode]) return c.mode;
@@ -43318,7 +43318,7 @@ window.canSeeRecruitmentInfo = function(){
 };
 
 window.isAdmin = () => window.currentUser?.email === ADMIN_EMAIL || window.currentUserData?.role === 'admin';
-window.APP_BUILD = 'v260'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v260'
+window.APP_BUILD = 'v261'; // kiểm tra deploy: gõ APP_BUILD trong Console (F12), phải ra 'v261'
 
 window.logAudit = function(action, module, target, detail){
   if(!window.currentUser) return;
